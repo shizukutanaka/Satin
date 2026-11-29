@@ -367,13 +367,27 @@ class Persona:
         candidates.append("en")
         for cand in candidates:
             block = source.get(cand)
-            if block:
+            if isinstance(block, dict) and block:
                 return block
         # どれも無ければ任意の最初のブロック、それも無ければ空
         for block in source.values():
-            if block:
+            if isinstance(block, dict) and block:
                 return block
         return {}
+
+    @staticmethod
+    def _as_str_list(value) -> List[str]:
+        """value が list ならその中の文字列要素だけを返し、そうでなければ空 list を返す。
+
+        persona.json の台詞フィールドはリスト形式が正しい。利用者が文字列で
+        書いた場合（例: ``"talk": "こんにちは"``）に ``list(value)`` すると
+        文字列が1文字ずつに分解され、Satin が「こ」「に」だけを喋ってしまう。
+        文字列・数値・dict・None などリスト以外の形は台詞なしとして扱い、
+        リスト内の非文字列要素も混在設定による誤動作を避けるため除外する。
+        """
+        if not isinstance(value, list):
+            return []
+        return [item for item in value if isinstance(item, str)]
 
     @staticmethod
     def _as_dict(value) -> Dict:
@@ -442,26 +456,26 @@ class Persona:
         # デイリームード台詞（1/3 の確率で差し込む）
         if mood_key:
             by_mood = self._as_dict(block.get("talk_by_daily_mood"))
-            mood_opts = list(by_mood.get(mood_key, []))
+            mood_opts = self._as_str_list(by_mood.get(mood_key, []))
             if mood_opts and _random.random() < 0.33:
                 return self._pick(f"talk_mood:{mood_key}:{lang or self.lang}", mood_opts)
         if level:
             by_affinity = self._as_dict(block.get("talk_by_affinity"))
-            level_opts = list(by_affinity.get(level, []))
+            level_opts = self._as_str_list(by_affinity.get(level, []))
             if level_opts:
                 return self._pick(f"talk_affinity:{level}:{lang or self.lang}", level_opts)
         # 時刻帯別台詞（25% の確率で差し込む）
         if time_bucket:
             by_time = self._as_dict(block.get("talk_by_time"))
-            time_opts = list(by_time.get(time_bucket, []))
+            time_opts = self._as_str_list(by_time.get(time_bucket, []))
             if time_opts and _random.random() < 0.25:
                 return self._pick(f"talk_time:{time_bucket}:{lang or self.lang}", time_opts)
-        return self._pick(f"talk:{lang or self.lang}", list(block.get("talk", [])))
+        return self._pick(f"talk:{lang or self.lang}", self._as_str_list(block.get("talk", [])))
 
     def rest(self, lang: Optional[str] = None) -> str:
         """休憩台詞を 1 つ返す。"""
         block = self._resolve_lang_block(lang)
-        return self._pick(f"rest:{lang or self.lang}", list(block.get("rest", [])))
+        return self._pick(f"rest:{lang or self.lang}", self._as_str_list(block.get("rest", [])))
 
     def greeting(
         self,
@@ -482,7 +496,7 @@ class Persona:
         # 好感度レベル専用あいさつを優先
         if level:
             by_level = self._as_dict(block.get("greeting_by_affinity"))
-            level_options = list(by_level.get(level, []))
+            level_options = self._as_str_list(by_level.get(level, []))
             if level_options:
                 return self._pick(
                     f"greeting:level:{level}:{lang or self.lang}", level_options
@@ -490,17 +504,17 @@ class Persona:
 
         greetings = self._as_dict(block.get("greeting"))
         slot = _time_of_day((now or datetime.now()).hour)
-        options = list(greetings.get(slot, []))
+        options = self._as_str_list(greetings.get(slot, []))
         # late_night 専用あいさつが無ければ night へ縮退（深夜も夜の挨拶で自然に
         # 振る舞う。late_night を _time_of_day に追加しても既存 persona の
         # 「3 時 → 夜のあいさつ」挙動を保つための後方互換フォールバック）。
         if not options and slot == "late_night":
-            options = list(greetings.get("night", []))
+            options = self._as_str_list(greetings.get("night", []))
         if not options:
             # 時間帯が無ければ任意のあいさつ、それも無ければ雑談
             for vals in greetings.values():
-                if vals:
-                    options = list(vals)
+                options = self._as_str_list(vals)
+                if options:
                     break
         if not options:
             return self.talk(lang)
@@ -553,8 +567,8 @@ class Persona:
 
         block = self._resolve_responses_block(lang)
         rules = block.get("rules") or []
-        fallback = list(block.get("fallback") or [])
-        topic_repeat_fallback = list(block.get("topic_repeat_fallback") or [])
+        fallback = self._as_str_list(block.get("fallback"))
+        topic_repeat_fallback = self._as_str_list(block.get("topic_repeat_fallback"))
         lang_key = lang or self.lang
 
         # 好感度レベル専用ルールを先に評価
@@ -565,17 +579,17 @@ class Persona:
             for idx, rule in enumerate(level_rules):
                 if not isinstance(rule, dict):
                     continue
-                keywords = rule.get("keywords")
+                keywords = self._as_str_list(rule.get("keywords"))
                 if not keywords:
-                    # keywords なし = レベル専用 fallback エントリ
-                    fb = list(rule.get("fallback") or [])
+                    # keywords なし（または誤って文字列で書かれた）= レベル専用 fallback エントリ
+                    fb = self._as_str_list(rule.get("fallback"))
                     if fb:
                         level_fallback.extend(fb)
                     continue
                 for kw in keywords:
                     kw_norm = _ud.normalize("NFC", str(kw).strip().lower())
                     if _kw_match(kw_norm, norm):
-                        replies = list(rule.get("replies") or [])
+                        replies = self._as_str_list(rule.get("replies"))
                         if replies:
                             return self._respond_matched(
                                 f"level:{level}:{lang_key}:{idx}",
@@ -587,10 +601,10 @@ class Persona:
         for idx, rule in enumerate(rules):
             if not isinstance(rule, dict):
                 continue
-            for kw in rule.get("keywords") or []:
+            for kw in self._as_str_list(rule.get("keywords")):
                 kw_norm = _ud.normalize("NFC", str(kw).strip().lower())
                 if _kw_match(kw_norm, norm):
-                    replies = list(rule.get("replies") or [])
+                    replies = self._as_str_list(rule.get("replies"))
                     if replies:
                         # ルールごとに直前重複を避ける（キーはルール順インデックス）
                         return self._respond_matched(
@@ -626,12 +640,12 @@ class Persona:
         block = self._resolve_responses_block(lang)
         if level:
             by_affinity = self._as_dict(block.get("follow_up_by_affinity"))
-            level_qs = list(by_affinity.get(level) or [])
+            level_qs = self._as_str_list(by_affinity.get(level))
             if level_qs:
                 return self._pick(
                     f"follow_up_affinity:{level}:{lang or self.lang}", level_qs
                 )
-        questions = list(block.get("follow_up") or [])
+        questions = self._as_str_list(block.get("follow_up"))
         if questions:
             return self._pick(f"follow_up:{lang or self.lang}", questions)
         return ""
@@ -652,14 +666,13 @@ class Persona:
         lang_key = (lang or self.lang).lower()
         # 言語フォールバック: 要求言語 → en → 任意
         block = self._resolve_responses_block(lang)
-        templates = list(block.get("interest_mentions") or [])
+        templates = self._as_str_list(block.get("interest_mentions"))
         if not templates:
             # 地域コード "en-us" → "en"
             short = lang_key.split("-")[0]
-            templates = list(
+            templates = self._as_str_list(
                 _DEFAULT_INTEREST_MENTIONS.get(short)
                 or _DEFAULT_INTEREST_MENTIONS.get("en")
-                or []
             )
         if not templates:
             return ""
