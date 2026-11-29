@@ -1115,6 +1115,119 @@ class MalformedNestedShapeTests(unittest.TestCase):
         self.assertIsInstance(result, str)
 
 
+class StringInsteadOfListShapeTests(unittest.TestCase):
+    """Regression: dialogue/response line fields must be lists of strings.
+
+    persona.json is hand-editable, so a user can write ``"talk": "こんにちは"``
+    instead of ``["こんにちは"]``. Passing that string through ``list(...)``
+    exploded it into one-character lines, making Satin speak only "こ" or
+    match one-character keywords. Malformed scalar fields are treated as empty
+    instead; valid list entries keep their existing behavior.
+    """
+
+    def test_string_talk_rest_greeting_do_not_return_single_characters(self):
+        p = Persona.from_dict({
+            "dialogue": {"en": {
+                "talk": "こんにちは",
+                "rest": "休憩",
+                "greeting": {
+                    "morning": "おはよう",
+                    "afternoon": "こんにちは",
+                    "evening": "こんばんは",
+                    "night": "おやすみ",
+                },
+            }},
+        }, lang="en")
+        self.assertEqual(p.talk(), "")
+        self.assertEqual(p.rest(), "")
+        self.assertEqual(p.greeting(now=datetime(2024, 1, 1, 8, 0)), "")
+
+    def test_string_nested_dialogue_options_do_not_return_single_characters(self):
+        from unittest import mock
+        p = Persona.from_dict({
+            "dialogue": {"en": {
+                "talk": ["GENERIC"],
+                "talk_by_daily_mood": {"good": "ムード"},
+                "talk_by_affinity": {"close": "親しい"},
+                "talk_by_time": {"morning": "朝"},
+                "greeting_by_affinity": {"close": "やあ"},
+            }},
+        }, lang="en")
+        with mock.patch("random.random", return_value=0.1):
+            self.assertEqual(p.talk(mood_key="good"), "GENERIC")
+            self.assertEqual(p.talk(time_bucket="morning"), "GENERIC")
+        self.assertEqual(p.talk(level="close"), "GENERIC")
+        # No valid greeting remains, so the existing greeting→talk fallback applies.
+        self.assertEqual(p.greeting(level="close", now=datetime(2024, 1, 1, 8, 0)), "GENERIC")
+
+    def test_string_replies_and_fallbacks_do_not_return_single_characters(self):
+        p = Persona.from_dict({
+            "responses": {"en": {
+                "rules": [{"keywords": ["hello"], "replies": "やあ"}],
+                "fallback": "ほら",
+                "topic_repeat_fallback": "また",
+                "respond_by_affinity": {
+                    "close": [
+                        {"keywords": ["hello"], "replies": "親しい"},
+                        {"fallback": "レベル"},
+                    ],
+                },
+            }},
+        }, lang="en")
+        self.assertEqual(p.respond("hello"), "")
+        self.assertEqual(p.respond("hello", level="close"), "")
+        self.assertEqual(p.respond("unmatched input"), "")
+        self.assertEqual(p.respond("unmatched input", level="close"), "")
+
+    def test_string_keywords_do_not_match_as_individual_characters(self):
+        p = Persona.from_dict({
+            "responses": {"ja": {
+                "rules": [{"keywords": "やっほー", "replies": ["RULE"]}],
+                "fallback": ["FB"],
+                "respond_by_affinity": {
+                    "close": [{"keywords": "こんにちは", "replies": ["LEVEL_RULE"]}],
+                },
+            }},
+        }, lang="ja")
+        # Before the guard, the string was iterated as characters, so an input
+        # containing only "や" or "こ" matched a one-character keyword.
+        self.assertEqual(p.respond("や"), "FB")
+        self.assertEqual(p.respond("こ", level="close"), "FB")
+        self.assertEqual(p.respond("こんにちは", level="close"), "FB")
+
+    def test_list_entries_still_work_and_non_string_entries_are_ignored(self):
+        p = Persona.from_dict({
+            "dialogue": {"en": {
+                "talk": ["VALID", 42, None],
+                "rest": ["REST"],
+                "greeting": {"morning": ["MORNING"]},
+            }},
+            "responses": {"en": {
+                "rules": [{"keywords": ["hello"], "replies": ["REPLY", 42]}],
+                "fallback": ["FB"],
+                "follow_up": ["QUESTION"],
+                "interest_mentions": ["About {interest}"],
+            }},
+        }, lang="en")
+        self.assertEqual(p.talk(), "VALID")
+        self.assertEqual(p.rest(), "REST")
+        self.assertEqual(p.greeting(now=datetime(2024, 1, 1, 8, 0)), "MORNING")
+        self.assertEqual(p.respond("hello"), "REPLY")
+        self.assertEqual(p.respond("unmatched"), "FB")
+        self.assertEqual(p.follow_up_question(), "QUESTION")
+        self.assertEqual(p.interest_mention("cats"), "About cats")
+
+    def test_string_language_block_does_not_crash(self):
+        # 言語ブロック自体が dict でない persona.json でも落ちない
+        p = Persona.from_dict({
+            "dialogue": {"ja": "hello"},
+            "responses": {"ja": "world"},
+        }, lang="ja")
+        self.assertEqual(p.talk(), "")
+        self.assertEqual(p.rest(), "")
+        self.assertEqual(p.respond("こんにちは"), "")
+
+
 class LateNightCircadianTests(unittest.TestCase):
     """Circadian tone (research A6): a new 'late_night' (0:00-4:59) bucket is
     split from 'night' (22:00-23:59) so deep-night interactions get a
