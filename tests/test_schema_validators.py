@@ -17,6 +17,12 @@ from schema_validators import (  # noqa: E402
     ContentType,
     APIProvider,
     HTTPMethod,
+    YouTubeSearchRequest,
+    WebScrapingRequest,
+    ArxivSearchRequest,
+    SearchResult,
+    CacheEntry,
+    HealthCheckResponse,
 )
 import re as _re
 
@@ -210,6 +216,64 @@ class ArxivCategoryRegexTests(unittest.TestCase):
     def test_empty_string_is_invalid(self):
         p = self._compile_pattern()
         self.assertFalse(bool(p.match("")), "Empty string must not match")
+
+
+class ModelJsonSchemaExampleTests(unittest.TestCase):
+    """Regression: model_config migration must preserve json_schema_extra examples."""
+
+    def assert_model_example(self, model, expected):
+        self.assertEqual(model.model_json_schema().get("example"), expected)
+
+    def test_youtube_search_request_example(self):
+        self.assert_model_example(YouTubeSearchRequest, {
+            "query": "Python asyncio tutorial",
+            "max_results": 10,
+            "order": "relevance",
+            "language": "en",
+        })
+
+    def test_web_scraping_request_example(self):
+        self.assert_model_example(WebScrapingRequest, {
+            "url": "https://example.com/article",
+            "timeout_seconds": 30,
+            "verify_robots_txt": True,
+        })
+
+    def test_arxiv_search_request_example(self):
+        self.assert_model_example(ArxivSearchRequest, {
+            "query": "deep learning optimization",
+            "max_results": 10,
+            "categories": ["cs.LG", "stat.ML"],
+        })
+
+    def test_search_result_example(self):
+        self.assert_model_example(SearchResult, {
+            "title": "Advanced Python Programming",
+            "url": "https://example.com/article",
+            "content_type": "article",
+            "source": "web_search",
+            "relevance_score": 95.0,
+        })
+
+    def test_cache_entry_example(self):
+        self.assert_model_example(CacheEntry, {
+            "key": "youtube_search_results_python",
+            "content_type": "video",
+            "created_at": "2025-01-01T00:00:00Z",
+            "expires_at": "2025-01-08T00:00:00Z",
+            "ttl_seconds": 604800,
+        })
+
+    def test_health_check_response_example(self):
+        self.assert_model_example(HealthCheckResponse, {
+            "status": "UP",
+            "services": {
+                "youtube": "UP",
+                "web_scraper": "DEGRADED",
+                "arxiv": "UP",
+            },
+            "response_time_ms": 45.2,
+        })
 
 
 if __name__ == "__main__":
