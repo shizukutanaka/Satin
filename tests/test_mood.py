@@ -1461,6 +1461,80 @@ class FromDictNullValueTests(unittest.TestCase):
         self.assertEqual(m.interactions, 0)
 
 
+class FromDictInvalidValueTests(unittest.TestCase):
+    """Regression: malformed non-null JSON values must fall back per-field
+    instead of raising or poisoning downstream calculations."""
+
+    def test_string_affinity_uses_default_and_preserves_other_fields(self):
+        data = {"affinity": "abc", "interactions": 7, "last_interaction_time": 12.5}
+        m = MoodTracker.from_dict(data)
+        self.assertAlmostEqual(m.affinity, float(AFFINITY_START), places=1)
+        self.assertEqual(m.interactions, 7)
+        self.assertAlmostEqual(m._last_interaction_time, 12.5, places=3)
+
+    def test_string_interactions_uses_zero_and_preserves_affinity(self):
+        data = {"affinity": 75.0, "interactions": "abc"}
+        m = MoodTracker.from_dict(data)
+        self.assertEqual(m.interactions, 0)
+        self.assertAlmostEqual(m.affinity, 75.0, places=1)
+
+    def test_nan_affinity_uses_default_not_close_maximum(self):
+        m = MoodTracker.from_dict({"affinity": float("nan"), "interactions": 3})
+        self.assertAlmostEqual(m.affinity, float(AFFINITY_START), places=1)
+        self.assertNotEqual(m.affinity, AFFINITY_MAX)
+        self.assertEqual(m.interactions, 3)
+
+    def test_infinite_affinity_uses_default(self):
+        for bad in (float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                m = MoodTracker.from_dict({"affinity": bad, "interactions": 4})
+                self.assertAlmostEqual(m.affinity, float(AFFINITY_START), places=1)
+                self.assertEqual(m.interactions, 4)
+
+    def test_bool_numeric_fields_use_defaults(self):
+        m = MoodTracker.from_dict({"affinity": True, "interactions": True})
+        self.assertAlmostEqual(m.affinity, float(AFFINITY_START), places=1)
+        self.assertEqual(m.interactions, 0)
+
+    def test_nan_daily_gain_total_uses_zero(self):
+        m = MoodTracker.from_dict({"daily_gain_total": float("nan"), "affinity": 70.0})
+        self.assertEqual(m._daily_gain_total, 0.0)
+        self.assertAlmostEqual(m.affinity, 70.0, places=1)
+
+    def test_infinite_last_interaction_time_uses_zero(self):
+        m = MoodTracker.from_dict({
+            "last_interaction_time": float("inf"),
+            "affinity": 65.0,
+        })
+        self.assertEqual(m._last_interaction_time, 0.0)
+        self.assertAlmostEqual(m.affinity, 65.0, places=1)
+
+    def test_string_login_streak_uses_zero_and_preserves_other_fields(self):
+        data = {
+            "login_streak": "abc",
+            "affinity": 80.0,
+            "interactions": 11,
+        }
+        m = MoodTracker.from_dict(data)
+        self.assertEqual(m._login_streak, 0)
+        self.assertAlmostEqual(m.affinity, 80.0, places=1)
+        self.assertEqual(m.interactions, 11)
+
+    def test_non_string_dates_use_empty_string(self):
+        m = MoodTracker.from_dict({
+            "last_login_date": 20240101,
+            "daily_gain_date": None,
+        })
+        self.assertEqual(m._last_login_date, "")
+        self.assertEqual(m._daily_gain_date, "")
+
+    def test_nan_and_bool_config_positive_delta_use_default(self):
+        for bad in (float("nan"), float("inf"), True):
+            with self.subTest(bad=bad):
+                m = MoodTracker.load(None, mood_config={"positive_delta": bad})
+                self.assertEqual(m.positive_delta, 4.0)
+
+
 class MoodTrackerThreadSafetyTests(unittest.TestCase):
     """Regression: register()/adjust()/decay() had no lock protecting
     affinity+interactions read-modify-write, so concurrent callers

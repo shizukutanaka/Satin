@@ -465,6 +465,26 @@ def cmd_mood_import(src: str) -> None:
             data = json.load(f)
         if not isinstance(data, dict):
             raise ValueError("JSON ファイルの形式が不正です（dict が必要）")
+        # 明示的なインポートでは、不正な数値フィールドを黙って既定値化せず
+        # 理由つきで拒否する（MoodTracker.from_dict の寛容な復元は起動時の
+        # 読み込み専用。null は従来どおり既定値として受理する）。
+        import math as _math
+        for _field in (
+            "affinity", "interactions", "last_interaction_time",
+            "first_interaction_time", "last_anniversary_days",
+            "login_streak", "daily_gain_total",
+        ):
+            _val = data.get(_field)
+            if _val is None:
+                continue
+            if (
+                isinstance(_val, bool)
+                or not isinstance(_val, (int, float))
+                or not _math.isfinite(float(_val))
+            ):
+                raise ValueError(
+                    f"JSON ファイルの形式が不正です（{_field} は有限な数値が必要）"
+                )
         tracker = get_mood_tracker()
         # MoodTracker.from_dict() は to_dict() が書き出す全 11 フィールドを
         # 正しいデフォルト処理付きで復元する。以前は affinity/interactions/
