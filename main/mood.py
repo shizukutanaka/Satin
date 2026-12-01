@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re as _re
 import threading
@@ -656,11 +657,18 @@ class MoodTracker:
             data = {}
         raw_gh = data.get("gift_history", {})
 
+        def _valid_number(val) -> bool:
+            return (
+                isinstance(val, (int, float))
+                and not isinstance(val, bool)
+                and math.isfinite(float(val))
+            )
+
         def _f(val, default):
-            return float(val) if val is not None else float(default)
+            return float(val) if _valid_number(val) else float(default)
 
         def _i(val, default):
-            return int(val) if val is not None else int(default)
+            return int(val) if _valid_number(val) else int(default)
 
         return cls(
             affinity=_f(data.get("affinity"), AFFINITY_START),
@@ -669,10 +677,18 @@ class MoodTracker:
             first_interaction_time=_f(data.get("first_interaction_time"), 0.0),
             last_anniversary_days=_i(data.get("last_anniversary_days"), 0),
             confession_done=bool(data.get("confession_done", False)),
-            last_login_date=data.get("last_login_date", ""),
-            login_streak=data.get("login_streak", 0),
+            last_login_date=(
+                data.get("last_login_date")
+                if isinstance(data.get("last_login_date"), str)
+                else ""
+            ),
+            login_streak=_i(data.get("login_streak"), 0),
             gift_history=raw_gh if isinstance(raw_gh, dict) else {},
-            daily_gain_date=data.get("daily_gain_date", ""),
+            daily_gain_date=(
+                data.get("daily_gain_date")
+                if isinstance(data.get("daily_gain_date"), str)
+                else ""
+            ),
             daily_gain_total=_f(data.get("daily_gain_total"), 0.0),
             **kwargs,
         )
@@ -710,10 +726,20 @@ def _kwargs_from_mood_config(mood_config: Optional[Dict]) -> Dict:
         kwargs["positive"] = pos
     if isinstance(neg, dict) and neg:
         kwargs["negative"] = neg
-    if isinstance(mood_config.get("positive_delta"), (int, float)):
-        kwargs["positive_delta"] = float(mood_config["positive_delta"])
-    if isinstance(mood_config.get("negative_delta"), (int, float)):
-        kwargs["negative_delta"] = float(mood_config["negative_delta"])
+    pos_delta = mood_config.get("positive_delta")
+    if (
+        isinstance(pos_delta, (int, float))
+        and not isinstance(pos_delta, bool)
+        and math.isfinite(float(pos_delta))
+    ):
+        kwargs["positive_delta"] = float(pos_delta)
+    neg_delta = mood_config.get("negative_delta")
+    if (
+        isinstance(neg_delta, (int, float))
+        and not isinstance(neg_delta, bool)
+        and math.isfinite(float(neg_delta))
+    ):
+        kwargs["negative_delta"] = float(neg_delta)
     return kwargs
 
 
