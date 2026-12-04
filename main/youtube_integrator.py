@@ -265,8 +265,12 @@ class YouTubeIntegrator:
         cache_key = f"video_{video_id}_{include_transcript}"
         cached = self.cache_manager.get(cache_key)
         if cached:
-            self.logger.debug(f"Cache hit for video {video_id}")
-            return YouTubeVideo.from_dict(cached)
+            try:
+                self.logger.debug(f"Cache hit for video {video_id}")
+                return YouTubeVideo.from_dict(cached)
+            except Exception:
+                self.logger.warning(f"Corrupted cache entry for video {video_id}, evicting")
+                self.cache_manager.delete(cache_key)
 
         video_info = None
 
@@ -637,7 +641,12 @@ class YouTubeIntegrator:
                 cache_key = f"video_{vid}_{include_transcript}"
                 cached = self.cache_manager.get(cache_key)
                 if cached:
-                    result_map[vid] = YouTubeVideo.from_dict(cached)
+                    try:
+                        result_map[vid] = YouTubeVideo.from_dict(cached)
+                    except Exception:
+                        self.logger.warning(f"Corrupted cache entry for video {vid}, evicting")
+                        self.cache_manager.delete(cache_key)
+                        uncached_ids.append(vid)
                 else:
                     uncached_ids.append(vid)
 

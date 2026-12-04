@@ -343,6 +343,54 @@ class RateLimitTests(unittest.TestCase):
         self.assertIsInstance(s["reset_time"], str)
 
 
+class GetVideoInfoCorruptedCacheTests(unittest.TestCase):
+    def _make_video(self, vid_id):
+        return YouTubeVideo(
+            video_id=vid_id,
+            title=f"Title {vid_id}",
+            description="",
+            channel_title="Ch",
+            channel_id="UC0",
+            published_at=datetime(2024, 1, 1),
+            duration=60,
+            view_count=0,
+            like_count=0,
+            comment_count=0,
+            tags=[],
+            category_id="1",
+            thumbnail_url="",
+        )
+
+    def _assert_corrupted_cache_is_evicted_and_refetched(self, corrupted):
+        yi = _make_integrator()
+        yi.youtube_service = MagicMock()
+        yi._check_rate_limit = MagicMock(return_value=True)
+        yi.logger = MagicMock()
+
+        yi.cache_manager.get.side_effect = (
+            lambda key: corrupted if key == "video_bad_False" else None
+        )
+        fresh = self._make_video("bad")
+        yi._get_video_info_api = MagicMock(return_value=fresh)
+
+        result = yi.get_video_info("bad", include_transcript=False)
+
+        self.assertIs(result, fresh)
+        yi.cache_manager.delete.assert_called_once_with("video_bad_False")
+        yi._get_video_info_api.assert_called_once_with("bad")
+        yi.cache_manager.set.assert_called_once_with(
+            "video_bad_False", fresh.to_dict(), ttl=86400
+        )
+
+    def test_corrupted_published_at_cache_is_evicted_and_refetched(self):
+        corrupted = self._make_video("bad").to_dict()
+        corrupted["published_at"] = "not-an-iso-date"
+        self._assert_corrupted_cache_is_evicted_and_refetched(corrupted)
+
+    def test_non_dict_cache_is_evicted_and_refetched(self):
+        self._assert_corrupted_cache_is_evicted_and_refetched("not-a-dict")
+
+
 class BatchGetVideosOrderTests(unittest.TestCase):
     """Regression: batch_get_videos appended cached videos AFTER freshly-fetched
     ones, scrambling the caller-supplied order.
@@ -459,6 +507,37 @@ class BatchGetVideosOrderTests(unittest.TestCase):
         self.assertEqual(ids, ["P", "Q"],
             f"Output must follow input order ['P','Q'], got {ids} "
             f"(API returned Q before P but input order must be preserved)")
+
+    def test_corrupted_cache_entry_does_not_drop_other_cached_videos(self):
+        yi = self._make_integrator_with_service()
+
+        vid_a = self._make_video("A")
+        vid_b = self._make_video("B")
+        corrupted_a = vid_a.to_dict()
+        corrupted_a["published_at"] = "not-an-iso-date"
+
+        def fake_cache_get(key):
+            if key == "video_A_False":
+                return corrupted_a
+            if key == "video_B_False":
+                return vid_b.to_dict()
+            return None
+
+        yi.cache_manager.get.side_effect = fake_cache_get
+        yi.cache_manager.set = MagicMock()
+        yi.youtube_service.videos.return_value.list.return_value.execute.return_value = {
+            "items": [{"id": "A"}]
+        }
+        yi._parse_video_item = MagicMock(return_value=vid_a)
+
+        result = yi.batch_get_videos(["A", "B"])
+
+        self.assertEqual([v.video_id for v in result], ["A", "B"])
+        yi.cache_manager.delete.assert_called_once_with("video_A_False")
+        yi.youtube_service.videos.return_value.list.assert_called_once_with(
+            part='snippet,contentDetails,statistics',
+            id="A"
+        )
 
 
 if __name__ == "__main__":
