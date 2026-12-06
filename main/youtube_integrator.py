@@ -454,7 +454,11 @@ class YouTubeIntegrator:
         cache_key = f"channel_{channel_id}"
         cached = self.cache_manager.get(cache_key)
         if cached:
-            return YouTubeChannel(**cached)
+            try:
+                return YouTubeChannel(**cached)
+            except Exception:
+                self.logger.warning(f"Corrupted cache entry for channel {channel_id}, evicting")
+                self.cache_manager.delete(cache_key)
 
         try:
             request = self.youtube_service.channels().list(
@@ -498,7 +502,11 @@ class YouTubeIntegrator:
         cache_key = f"playlist_{playlist_id}_{max_results}"
         cached = self.cache_manager.get(cache_key)
         if cached:
-            return YouTubePlaylist(**cached)
+            try:
+                return YouTubePlaylist(**cached)
+            except Exception:
+                self.logger.warning(f"Corrupted cache entry for playlist {playlist_id}, evicting")
+                self.cache_manager.delete(cache_key)
 
         try:
             # プレイリスト情報

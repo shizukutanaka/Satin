@@ -12,6 +12,7 @@ Tests cover:
 import os
 import sys
 import unittest
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -389,6 +390,112 @@ class GetVideoInfoCorruptedCacheTests(unittest.TestCase):
 
     def test_non_dict_cache_is_evicted_and_refetched(self):
         self._assert_corrupted_cache_is_evicted_and_refetched("not-a-dict")
+
+
+class GetChannelInfoCorruptedCacheTests(unittest.TestCase):
+    def _assert_corrupted_cache_is_evicted_and_refetched(self, corrupted):
+        yi = _make_integrator()
+        yi.youtube_service = MagicMock()
+        yi._check_rate_limit = MagicMock(return_value=True)
+        yi.logger = MagicMock()
+
+        cache_key = "channel_UCbad"
+        yi.cache_manager.get.side_effect = (
+            lambda key: corrupted if key == cache_key else None
+        )
+        yi.youtube_service.channels.return_value.list.return_value.execute.return_value = {
+            "items": [{
+                "snippet": {
+                    "title": "Fresh Channel",
+                    "description": "fresh description",
+                    "thumbnails": {"high": {"url": "https://example.com/channel.jpg"}},
+                    "customUrl": "@fresh",
+                    "country": "JP",
+                },
+                "statistics": {
+                    "subscriberCount": "123",
+                    "videoCount": "4",
+                    "viewCount": "5678",
+                },
+            }]
+        }
+
+        result = yi.get_channel_info("UCbad")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result.channel_id, "UCbad")
+        self.assertEqual(result.title, "Fresh Channel")
+        self.assertEqual(result.subscriber_count, 123)
+        yi.cache_manager.delete.assert_called_once_with(cache_key)
+        yi.youtube_service.channels.return_value.list.assert_called_once_with(
+            part='snippet,statistics',
+            id="UCbad"
+        )
+        yi.cache_manager.set.assert_called_once_with(
+            cache_key, asdict(result), ttl=86400
+        )
+
+    def test_non_dict_cache_is_evicted_and_refetched(self):
+        self._assert_corrupted_cache_is_evicted_and_refetched("not-a-dict")
+
+    def test_unknown_key_dict_cache_is_evicted_and_refetched(self):
+        self._assert_corrupted_cache_is_evicted_and_refetched({"unexpected": "x"})
+
+
+class GetPlaylistVideosCorruptedCacheTests(unittest.TestCase):
+    def _assert_corrupted_cache_is_evicted_and_refetched(self, corrupted):
+        yi = _make_integrator()
+        yi.youtube_service = MagicMock()
+        yi._check_rate_limit = MagicMock(return_value=True)
+        yi.logger = MagicMock()
+
+        cache_key = "playlist_PLbad_50"
+        yi.cache_manager.get.side_effect = (
+            lambda key: corrupted if key == cache_key else None
+        )
+        yi.youtube_service.playlists.return_value.list.return_value.execute.return_value = {
+            "items": [{
+                "snippet": {
+                    "title": "Fresh Playlist",
+                    "description": "fresh playlist description",
+                    "channelTitle": "Fresh Channel",
+                },
+                "contentDetails": {"itemCount": 2},
+            }]
+        }
+        yi.youtube_service.playlistItems.return_value.list.return_value.execute.return_value = {
+            "items": [
+                {"contentDetails": {"videoId": "video1"}},
+                {"contentDetails": {"videoId": "video2"}},
+            ]
+        }
+
+        result = yi.get_playlist_videos("PLbad")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result.playlist_id, "PLbad")
+        self.assertEqual(result.title, "Fresh Playlist")
+        self.assertEqual(result.video_ids, ["video1", "video2"])
+        yi.cache_manager.delete.assert_called_once_with(cache_key)
+        yi.youtube_service.playlists.return_value.list.assert_called_once_with(
+            part='snippet,contentDetails',
+            id="PLbad"
+        )
+        yi.youtube_service.playlistItems.return_value.list.assert_called_once_with(
+            part='contentDetails',
+            playlistId="PLbad",
+            maxResults=50,
+            pageToken=None
+        )
+        yi.cache_manager.set.assert_called_once_with(
+            cache_key, asdict(result), ttl=3600
+        )
+
+    def test_non_dict_cache_is_evicted_and_refetched(self):
+        self._assert_corrupted_cache_is_evicted_and_refetched("not-a-dict")
+
+    def test_unknown_key_dict_cache_is_evicted_and_refetched(self):
+        self._assert_corrupted_cache_is_evicted_and_refetched({"unexpected": "x"})
 
 
 class BatchGetVideosOrderTests(unittest.TestCase):
