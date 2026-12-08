@@ -409,7 +409,10 @@ class YouTubeIntegrator:
         cache_key = f"transcript_{video_id}_{'_'.join(languages)}"
         cached = self.cache_manager.get(cache_key)
         if cached:
-            return cached
+            if isinstance(cached, str):
+                return cached
+            self.logger.warning(f"Corrupted cache entry for transcript {video_id}, evicting")
+            self.cache_manager.delete(cache_key)
 
         try:
             transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
