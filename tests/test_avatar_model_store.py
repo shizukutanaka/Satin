@@ -61,6 +61,19 @@ class LoadHistoryTests(_StoreTestBase):
             json.dump({"not": "a list"}, f)
         self.assertEqual(store.load_history(), [])
 
+    def test_non_string_entries_are_warned_and_dropped(self):
+        with open(self._hist, "w", encoding="utf-8") as f:
+            json.dump(["/ok.glb", None, 123, {"x": 1}, True, "/last.glb"], f)
+        with self.assertLogs("avatar_model_store", level="WARNING") as logs:
+            self.assertEqual(store.load_history(), ["/ok.glb", "/last.glb"])
+        self.assertEqual(len(logs.records), 4)
+        self.assertIn("non-string", logs.output[0])
+
+    def test_dropped_entries_do_not_consume_history_slots(self):
+        with open(self._hist, "w", encoding="utf-8") as f:
+            json.dump([None, 123, {"x": 1}, True, "/kept.glb"], f)
+        self.assertEqual(store.save_selection("/new.glb"), ["/new.glb", "/kept.glb"])
+
     def test_falls_back_to_legacy_when_canonical_absent(self):
         with open(self._legacy, "w", encoding="utf-8") as f:
             json.dump(["/legacy.glb"], f)

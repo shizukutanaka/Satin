@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from typing import List, Optional
@@ -22,6 +23,8 @@ from typing import List, Optional
 SUPPORTED_MODEL_EXTS = (".glb", ".gltf", ".vrm")
 
 _MAX_HISTORY = 5
+
+logger = logging.getLogger(__name__)
 
 
 def _repo_root() -> str:
@@ -56,7 +59,15 @@ def _read_list(path: str) -> Optional[List[str]]:
     # 破損ファイルが list 以外（dict/str 等）でも安全に扱う。
     if not isinstance(data, list):
         return None
-    return [str(p) for p in data]
+    entries = []
+    for item in data:
+        if isinstance(item, str):
+            entries.append(item)
+        else:
+            logger.warning(
+                "Dropping non-string avatar history entry from %s: %r", path, item
+            )
+    return entries
 
 
 def load_history() -> List[str]:
