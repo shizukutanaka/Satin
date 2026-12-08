@@ -498,6 +498,62 @@ class GetPlaylistVideosCorruptedCacheTests(unittest.TestCase):
         self._assert_corrupted_cache_is_evicted_and_refetched({"unexpected": "x"})
 
 
+class GetTranscriptCacheTests(unittest.TestCase):
+    def _mock_fresh_transcript_api(self, mock_api):
+        transcript = MagicMock()
+        transcript.fetch.return_value = [
+            {"text": "hello"},
+            {"text": "world"},
+        ]
+        transcript_list = MagicMock()
+        transcript_list.find_transcript.return_value = transcript
+        mock_api.list_transcripts.return_value = transcript_list
+
+    def _assert_non_string_cache_is_evicted_and_refetched(self, corrupted):
+        yi = _make_integrator()
+        yi.logger = MagicMock()
+        cache_key = "transcript_bad_ja_en"
+        yi.cache_manager.get.return_value = corrupted
+
+        with patch("youtube_integrator.TRANSCRIPT_AVAILABLE", True), \
+             patch("youtube_integrator.YouTubeTranscriptApi", create=True) as mock_api:
+            self._mock_fresh_transcript_api(mock_api)
+            result = yi.get_transcript("bad")
+
+        self.assertEqual(result, "hello world")
+        yi.cache_manager.delete.assert_called_once_with(cache_key)
+        mock_api.list_transcripts.assert_called_once_with("bad")
+        yi.cache_manager.set.assert_called_once_with(
+            cache_key, "hello world", ttl=86400
+        )
+
+    def test_string_cache_is_returned_without_refetch_or_evict(self):
+        yi = _make_integrator()
+        yi.logger = MagicMock()
+        yi.cache_manager.get.return_value = "cached transcript"
+
+        with patch("youtube_integrator.TRANSCRIPT_AVAILABLE", True), \
+             patch("youtube_integrator.YouTubeTranscriptApi", create=True) as mock_api:
+            result = yi.get_transcript("cached")
+
+        self.assertEqual(result, "cached transcript")
+        mock_api.list_transcripts.assert_not_called()
+        yi.cache_manager.delete.assert_not_called()
+        yi.cache_manager.set.assert_not_called()
+
+    def test_int_cache_is_evicted_and_refetched(self):
+        self._assert_non_string_cache_is_evicted_and_refetched(123)
+
+    def test_dict_cache_is_evicted_and_refetched(self):
+        self._assert_non_string_cache_is_evicted_and_refetched({"text": "corrupted"})
+
+    def test_list_cache_is_evicted_and_refetched(self):
+        self._assert_non_string_cache_is_evicted_and_refetched(["corrupted"])
+
+    def test_bool_cache_is_evicted_and_refetched(self):
+        self._assert_non_string_cache_is_evicted_and_refetched(True)
+
+
 class BatchGetVideosOrderTests(unittest.TestCase):
     """Regression: batch_get_videos appended cached videos AFTER freshly-fetched
     ones, scrambling the caller-supplied order.
