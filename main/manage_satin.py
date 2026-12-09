@@ -407,10 +407,11 @@ def cmd_backup_restore(zip_path: str, dest_dir: str | None = None) -> None:
         print(f"[ERROR] zip ファイルを開けませんでした: {e}")
         sys.exit(1)
 
-    # バリデーション: config/ エントリが 1 件以上あること
+    # バリデーション: Satin の個人データエントリが 1 件以上あること
     config_entries = [n for n in names if n.startswith("config/")]
     log_entries = [n for n in names if n.endswith(".jsonl") or n.endswith(".gz")]
-    if not config_entries and not log_entries:
+    avatar_fallback_entries = [n for n in names if n == "avatar_history.fallback.json"]
+    if not config_entries and not log_entries and not avatar_fallback_entries:
         print("[ERROR] このファイルは Satin バックアップではない可能性があります。")
         sys.exit(1)
 
@@ -568,6 +569,10 @@ def _personal_data_paths() -> "list[tuple[str, str]]":
         import avatar_model_store
         items.append(("アバター選択履歴", avatar_model_store.history_path()))
         items.append(("アバター選択履歴(退避)", avatar_model_store.fallback_history_path()))
+        items.append((
+            "アバター選択履歴(最終退避)",
+            avatar_model_store.last_resort_fallback_history_path(),
+        ))
     except Exception:
         pass
     return items

@@ -55,6 +55,16 @@ def fallback_history_path() -> str:
     )
 
 
+def last_resort_fallback_history_path() -> str:
+    """config/ 自体が書けない故障時の最終退避履歴（リポジトリルート）。
+
+    会話ログ `avatar_event_log.jsonl` と同じく、この製品が既に個人データを
+    置いているリポジトリルートへ置く。OS 別のユーザー設定領域を新設せず、
+    cwd にも依存しない deterministic な退避先にするため。
+    """
+    return os.path.join(_repo_root(), "avatar_history.fallback.json")
+
+
 def _legacy_cwd_path() -> str:
     """旧 `avatar_loader.py` が書いていた cwd 相対の履歴ファイル。"""
     return os.path.abspath("avatar_history.json")
@@ -121,9 +131,10 @@ def load_history() -> List[str]:
 
     canonical パスを優先し、無ければ退避履歴へフォールバックする
     （既存ユーザーの履歴を失わないため）。退避履歴は canonical 隣接の
-    cwd 非依存ファイルと旧 cwd 相対ファイルの両方を候補にする。複数ある
-    ときはファイル mtime が新しい順に重複除去マージし、canonical へ調停して
-    フォールバック側だけに残った選択を残す（上限 _MAX_HISTORY 件）。
+    cwd 非依存ファイル、リポジトリルートの最終退避ファイル、旧 cwd 相対
+    ファイルを候補にする。複数あるときはファイル mtime が新しい順に重複除去
+    マージし、canonical へ調停してフォールバック側だけに残った選択を残す
+    （上限 _MAX_HISTORY 件）。
     """
     canonical_path = history_path()
     canonical_abspath = os.path.abspath(canonical_path)
@@ -132,7 +143,8 @@ def load_history() -> List[str]:
     candidates = [(0, canonical_path, result)]
     for priority, path in (
         (1, fallback_history_path()),
-        (2, _legacy_cwd_path()),
+        (2, last_resort_fallback_history_path()),
+        (3, _legacy_cwd_path()),
     ):
         if os.path.abspath(path) == canonical_abspath:
             continue
@@ -204,13 +216,18 @@ def save_selection(path: str) -> List[str]:
 
 
 def clear() -> bool:
-    """アバター選択履歴を削除する（canonical + 退避 + 旧 cwd 相対）。
+    """アバター選択履歴を削除する（canonical + 退避 + 最終退避 + 旧 cwd 相対）。
 
     「全データ消去」でユーザーの選択痕跡も消すために使う。1 つでも削除したら
     True。どれも存在しなければ False。
     """
     removed = False
-    for path in (history_path(), fallback_history_path(), _legacy_cwd_path()):
+    for path in (
+        history_path(),
+        fallback_history_path(),
+        last_resort_fallback_history_path(),
+        _legacy_cwd_path(),
+    ):
         try:
             if os.path.exists(path):
                 os.remove(path)

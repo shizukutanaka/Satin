@@ -31,6 +31,14 @@ main/config/mood_history.jsonl
 config/user_profile.json
 main/config/user_profile.json
 
+# アバター選択履歴(ランタイム生成の個人データ)
+config/avatar_history.json
+main/config/avatar_history.json
+config/avatar_history.fallback.json
+main/config/avatar_history.fallback.json
+avatar_history.json
+avatar_history.fallback.json
+
 # 多重起動ガードの PID ロック（ランタイム生成）
 config/satin.lock
 main/config/satin.lock
