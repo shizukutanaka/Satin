@@ -26,6 +26,49 @@ try:
 except ImportError:  # pragma: no cover - defensive
     _store = None  # type: ignore
 
+
+def _write_history_file(path, history):
+    dest = os.path.abspath(path)
+    _dir = os.path.dirname(dest) or "."
+    os.makedirs(_dir, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=_dir, suffix=".tmp")
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(history, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, dest)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _mirror_fallback_history(history):
+    if _store is None:
+        return
+    get_path = getattr(_store, "fallback_history_path", None)
+    if not callable(get_path):
+        return
+    mirror_path = None
+    try:
+        mirror_path = get_path()
+        if not isinstance(mirror_path, str) or not mirror_path:
+            raise ValueError("invalid fallback history path")
+        if os.path.abspath(mirror_path) == os.path.abspath(HISTORY_FILE):
+            return
+        _write_history_file(mirror_path, history)
+    except Exception as e:
+        logger.warning(
+            "Avatar history fallback mirror write to %s failed; "
+            "cross-directory recovery may be unavailable: %s",
+            mirror_path if mirror_path is not None else "<unknown>",
+            e,
+        )
+
+
 class AvatarLoaderApp:
     def __init__(self, root):
         self.root = root
@@ -103,8 +146,17 @@ class AvatarLoaderApp:
                 self.history = _store.load_history()
                 self.update_history_list()
                 return
-            except Exception:
-                pass  # フォールバックへ
+            except Exception as e:
+                logger.warning(
+                    "Shared avatar history store load failed; falling back to %s: %s",
+                    os.path.abspath(HISTORY_FILE),
+                    e,
+                )
+        else:
+            logger.warning(
+                "Shared avatar history store is unavailable; falling back to %s",
+                os.path.abspath(HISTORY_FILE),
+            )
         self.history = []
         if os.path.exists(HISTORY_FILE):
             try:
@@ -150,20 +202,8 @@ class AvatarLoaderApp:
             self.history.remove(path)
         self.history.insert(0, path)
         self.history = self.history[:5]
-        _dir = os.path.dirname(os.path.abspath(HISTORY_FILE)) or "."
-        fd, tmp = tempfile.mkstemp(dir=_dir, suffix=".tmp")
-        try:
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump(self.history, f, ensure_ascii=False)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, HISTORY_FILE)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _mirror_fallback_history(self.history)
+        _write_history_file(HISTORY_FILE, self.history)
         self.update_history_list()
 
     def update_history_list(self):

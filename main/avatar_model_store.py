@@ -42,6 +42,19 @@ def history_path() -> str:
     return os.path.join(_repo_root(), "config", "avatar_history.json")
 
 
+def fallback_history_path() -> str:
+    """共有ストア保存失敗時の退避履歴（canonical 隣接、cwd 非依存）。
+
+    旧来の cwd 相対ファイルは起動ディレクトリを跨ぐと発見できないため、
+    退避履歴の複製を canonical と同じ config/ に置く。書き込み自体は
+    best-effort で、従来の cwd 相対ファイルも併せて残る。
+    """
+    return os.path.join(
+        os.path.dirname(os.path.abspath(history_path())),
+        "avatar_history.fallback.json",
+    )
+
+
 def _legacy_cwd_path() -> str:
     """旧 `avatar_loader.py` が書いていた cwd 相対の履歴ファイル。"""
     return os.path.abspath("avatar_history.json")
@@ -106,43 +119,64 @@ def _merge_history(primary: List[str], secondary: List[str]) -> List[str]:
 def load_history() -> List[str]:
     """アバター選択履歴（新しい順）を返す。無ければ空リスト。
 
-    canonical パスを優先し、無ければ旧 cwd 相対ファイルへフォールバックする
-    （既存ユーザーの履歴を失わないため）。両方があるときは新しい方を先頭に
-    マージし、canonical へ調停してフォールバック側だけに残った選択を残す。
+    canonical パスを優先し、無ければ退避履歴へフォールバックする
+    （既存ユーザーの履歴を失わないため）。退避履歴は canonical 隣接の
+    cwd 非依存ファイルと旧 cwd 相対ファイルの両方を候補にする。複数ある
+    ときはファイル mtime が新しい順に重複除去マージし、canonical へ調停して
+    フォールバック側だけに残った選択を残す（上限 _MAX_HISTORY 件）。
     """
     canonical_path = history_path()
-    legacy_path = _legacy_cwd_path()
+    canonical_abspath = os.path.abspath(canonical_path)
     result = _read_list(canonical_path)
-    if os.path.abspath(canonical_path) == os.path.abspath(legacy_path):
-        legacy = None
-    else:
-        legacy = _read_list(legacy_path)
-    if result is None:
-        return legacy if legacy is not None else []
-    if legacy is None:
-        return result
 
-    legacy_mtime = _mtime(legacy_path)
-    canonical_mtime = _mtime(canonical_path)
-    legacy_is_newer = legacy_mtime is not None and (
-        canonical_mtime is None or legacy_mtime > canonical_mtime
-    )
-    if legacy_is_newer:
-        merged = _merge_history(legacy, result)
-    else:
-        merged = _merge_history(result, legacy)
-    if merged != result:
+    candidates = [(0, canonical_path, result)]
+    for priority, path in (
+        (1, fallback_history_path()),
+        (2, _legacy_cwd_path()),
+    ):
+        if os.path.abspath(path) == canonical_abspath:
+            continue
+        candidates.append((priority, path, _read_list(path)))
+
+    sources = []
+    seen = set()
+    for priority, path, data in candidates:
+        abspath = os.path.abspath(path)
+        if data is None or abspath in seen:
+            continue
+        seen.add(abspath)
+        sources.append((priority, path, data, _mtime(path)))
+    if not sources:
+        return []
+
+    def _source_order(source):
+        priority, _path, _data, mtime = source
+        return (mtime if mtime is not None else float("-inf"), -priority)
+
+    merged: List[str] = []
+    for _priority, _path, data, _mtime_value in sorted(
+        sources, key=_source_order, reverse=True
+    ):
+        merged = _merge_history(merged, data)
+
+    if result is not None and merged != result:
+        fallback_paths = [
+            path
+            for _priority, path, _data, _mtime_value in sources
+            if os.path.abspath(path) != canonical_abspath
+        ]
+        fallback_desc = ", ".join(fallback_paths)
         try:
             _write_history(canonical_path, merged)
             logger.warning(
                 "Reconciled avatar history fallback entries from %s into %s",
-                legacy_path,
+                fallback_desc,
                 canonical_path,
             )
         except Exception as e:
             logger.warning(
                 "Avatar history fallback entries in %s could not be reconciled into %s: %s",
-                legacy_path,
+                fallback_desc,
                 canonical_path,
                 e,
             )
@@ -170,13 +204,13 @@ def save_selection(path: str) -> List[str]:
 
 
 def clear() -> bool:
-    """アバター選択履歴を削除する（canonical + 旧 cwd 相対の両方）。
+    """アバター選択履歴を削除する（canonical + 退避 + 旧 cwd 相対）。
 
     「全データ消去」でユーザーの選択痕跡も消すために使う。1 つでも削除したら
-    True。どちらも存在しなければ False。
+    True。どれも存在しなければ False。
     """
     removed = False
-    for path in (history_path(), _legacy_cwd_path()):
+    for path in (history_path(), fallback_history_path(), _legacy_cwd_path()):
         try:
             if os.path.exists(path):
                 os.remove(path)
