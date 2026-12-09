@@ -17,6 +17,7 @@ _MAIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _MAIN)
 
 import avatar_loader  # noqa: E402
+import avatar_model_store  # noqa: E402
 
 
 class FallbackHistoryTests(unittest.TestCase):
@@ -56,6 +57,68 @@ class FallbackHistoryTests(unittest.TestCase):
         broken_store.load_history.side_effect = RuntimeError("store boom")
         app, logs = self._load_with_store(broken_store)
         self._assert_warned_and_dropped(app, logs)
+
+    def test_store_save_failure_warns_before_writing_fallback(self):
+        app = self._app()
+        app.history = ["/old.glb"]
+        broken_store = mock.Mock()
+        broken_store.save_selection.side_effect = OSError("store unwritable")
+        with mock.patch.object(avatar_loader, "HISTORY_FILE", self._hist), \
+             mock.patch.object(avatar_loader, "_store", broken_store), \
+             self.assertLogs("avatar_loader", level="WARNING") as logs:
+            app.add_history("/new.glb")
+
+        self.assertEqual(app.history, ["/new.glb", "/old.glb"])
+        with open(self._hist, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
+        self.assertTrue(any("Shared avatar history store save failed" in m for m in logs.output))
+        self.assertTrue(any(self._hist in m for m in logs.output))
+
+    def test_store_unavailable_save_warns_before_writing_fallback(self):
+        app = self._app()
+        app.history = ["/old.glb"]
+        with mock.patch.object(avatar_loader, "HISTORY_FILE", self._hist), \
+             mock.patch.object(avatar_loader, "_store", None), \
+             self.assertLogs("avatar_loader", level="WARNING") as logs:
+            app.add_history("/new.glb")
+
+        self.assertEqual(app.history, ["/new.glb", "/old.glb"])
+        self.assertTrue(any("store is unavailable" in m for m in logs.output))
+
+    def test_fallback_written_selection_is_reconciled_on_next_store_load(self):
+        canonical = os.path.join(self._tmp, "canonical_avatar_history.json")
+        fallback = os.path.join(self._tmp, "fallback_avatar_history.json")
+        with open(canonical, "w", encoding="utf-8") as f:
+            json.dump(["/old.glb"], f)
+        os.utime(canonical, (1000, 1000))
+
+        app = self._app()
+        with mock.patch.object(avatar_model_store, "history_path", lambda: canonical), \
+             mock.patch.object(avatar_model_store, "_legacy_cwd_path", lambda: fallback), \
+             mock.patch.object(avatar_loader, "HISTORY_FILE", fallback), \
+             mock.patch.object(avatar_loader, "_store", avatar_model_store):
+            app.load_history()
+            self.assertEqual(app.history, ["/old.glb"])
+
+            with mock.patch.object(
+                avatar_model_store,
+                "save_selection",
+                side_effect=OSError("store unwritable"),
+            ), self.assertLogs("avatar_loader", level="WARNING"):
+                app.add_history("/new.glb")
+
+            self.assertEqual(app.history, ["/new.glb", "/old.glb"])
+            with open(canonical, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), ["/old.glb"])
+
+            next_app = self._app()
+            with self.assertLogs("avatar_model_store", level="WARNING") as logs:
+                next_app.load_history()
+
+        self.assertEqual(next_app.history, ["/new.glb", "/old.glb"])
+        self.assertTrue(any("Reconciled avatar history fallback" in m for m in logs.output))
+        with open(canonical, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
 
 
 if __name__ == "__main__":

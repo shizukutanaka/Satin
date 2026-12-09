@@ -135,8 +135,17 @@ class AvatarLoaderApp:
                 self.history = _store.save_selection(path)
                 self.update_history_list()
                 return
-            except Exception:
-                pass  # フォールバックへ
+            except Exception as e:
+                logger.warning(
+                    "Shared avatar history store save failed; falling back to %s: %s",
+                    os.path.abspath(HISTORY_FILE),
+                    e,
+                )
+        else:
+            logger.warning(
+                "Shared avatar history store is unavailable; falling back to %s",
+                os.path.abspath(HISTORY_FILE),
+            )
         if path in self.history:
             self.history.remove(path)
         self.history.insert(0, path)

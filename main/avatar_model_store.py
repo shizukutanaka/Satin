@@ -70,17 +70,83 @@ def _read_list(path: str) -> Optional[List[str]]:
     return entries
 
 
+def _write_history(dest: str, history: List[str]) -> None:
+    _dir = os.path.dirname(dest) or "."
+    os.makedirs(_dir, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=_dir, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(history, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, dest)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _mtime(path: str) -> Optional[float]:
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return None
+
+
+def _merge_history(primary: List[str], secondary: List[str]) -> List[str]:
+    merged = []
+    for item in primary + secondary:
+        if item not in merged:
+            merged.append(item)
+    return merged[:_MAX_HISTORY]
+
+
 def load_history() -> List[str]:
     """アバター選択履歴（新しい順）を返す。無ければ空リスト。
 
     canonical パスを優先し、無ければ旧 cwd 相対ファイルへフォールバックする
-    （既存ユーザーの履歴を失わないため）。
+    （既存ユーザーの履歴を失わないため）。両方があるときは新しい方を先頭に
+    マージし、canonical へ調停してフォールバック側だけに残った選択を残す。
     """
-    result = _read_list(history_path())
-    if result is not None:
+    canonical_path = history_path()
+    legacy_path = _legacy_cwd_path()
+    result = _read_list(canonical_path)
+    if os.path.abspath(canonical_path) == os.path.abspath(legacy_path):
+        legacy = None
+    else:
+        legacy = _read_list(legacy_path)
+    if result is None:
+        return legacy if legacy is not None else []
+    if legacy is None:
         return result
-    legacy = _read_list(_legacy_cwd_path())
-    return legacy if legacy is not None else []
+
+    legacy_mtime = _mtime(legacy_path)
+    canonical_mtime = _mtime(canonical_path)
+    legacy_is_newer = legacy_mtime is not None and (
+        canonical_mtime is None or legacy_mtime > canonical_mtime
+    )
+    if legacy_is_newer:
+        merged = _merge_history(legacy, result)
+    else:
+        merged = _merge_history(result, legacy)
+    if merged != result:
+        try:
+            _write_history(canonical_path, merged)
+            logger.warning(
+                "Reconciled avatar history fallback entries from %s into %s",
+                legacy_path,
+                canonical_path,
+            )
+        except Exception as e:
+            logger.warning(
+                "Avatar history fallback entries in %s could not be reconciled into %s: %s",
+                legacy_path,
+                canonical_path,
+                e,
+            )
+    return merged
 
 
 def save_selection(path: str) -> List[str]:
@@ -99,22 +165,7 @@ def save_selection(path: str) -> List[str]:
     history.insert(0, path)
     history = history[:_MAX_HISTORY]
 
-    dest = history_path()
-    _dir = os.path.dirname(dest) or "."
-    os.makedirs(_dir, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=_dir, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(history, f, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, dest)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _write_history(history_path(), history)
     return history
 
 
