@@ -79,12 +79,47 @@ class LoadHistoryTests(_StoreTestBase):
             json.dump(["/legacy.glb"], f)
         self.assertEqual(store.load_history(), ["/legacy.glb"])
 
-    def test_canonical_preferred_over_legacy(self):
+    def test_canonical_newer_is_preferred_and_legacy_entries_are_merged(self):
         with open(self._hist, "w", encoding="utf-8") as f:
             json.dump(["/canonical.glb"], f)
         with open(self._legacy, "w", encoding="utf-8") as f:
             json.dump(["/legacy.glb"], f)
-        self.assertEqual(store.load_history(), ["/canonical.glb"])
+        os.utime(self._legacy, (1000, 1000))
+        os.utime(self._hist, (2000, 2000))
+        self.assertEqual(store.load_history(), ["/canonical.glb", "/legacy.glb"])
+
+    def test_newer_legacy_fallback_is_reconciled_into_canonical(self):
+        with open(self._hist, "w", encoding="utf-8") as f:
+            json.dump(["/old.glb"], f)
+        with open(self._legacy, "w", encoding="utf-8") as f:
+            json.dump(["/new.glb", "/old.glb"], f)
+        os.utime(self._hist, (1000, 1000))
+        os.utime(self._legacy, (2000, 2000))
+
+        with self.assertLogs("avatar_model_store", level="WARNING") as logs:
+            self.assertEqual(store.load_history(), ["/new.glb", "/old.glb"])
+
+        self.assertIn("Reconciled avatar history fallback", logs.output[0])
+        with open(self._hist, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
+        self.assertTrue(os.path.exists(self._legacy))
+        self.assertEqual(store.load_history(), ["/new.glb", "/old.glb"])
+
+    def test_failed_reconcile_still_returns_merged_history_with_warning(self):
+        with open(self._hist, "w", encoding="utf-8") as f:
+            json.dump(["/old.glb"], f)
+        with open(self._legacy, "w", encoding="utf-8") as f:
+            json.dump(["/new.glb", "/old.glb"], f)
+        os.utime(self._hist, (1000, 1000))
+        os.utime(self._legacy, (2000, 2000))
+
+        with unittest.mock.patch.object(
+            store, "_write_history", side_effect=OSError("canonical unwritable")
+        ), self.assertLogs("avatar_model_store", level="WARNING") as logs:
+            self.assertEqual(store.load_history(), ["/new.glb", "/old.glb"])
+
+        self.assertIn("could not be reconciled", logs.output[0])
+        self.assertTrue(os.path.exists(self._legacy))
 
 
 class SaveSelectionTests(_StoreTestBase):
