@@ -567,6 +567,7 @@ def _personal_data_paths() -> "list[tuple[str, str]]":
     try:
         import avatar_model_store
         items.append(("アバター選択履歴", avatar_model_store.history_path()))
+        items.append(("アバター選択履歴(退避)", avatar_model_store.fallback_history_path()))
     except Exception:
         pass
     return items

@@ -1020,6 +1020,7 @@ class PersonalDataPathsTests(unittest.TestCase):
         items = manage_satin._personal_data_paths()
         descs = [d for d, _ in items]
         self.assertTrue(any("アバター選択履歴" in d for d in descs))
+        self.assertTrue(any("アバター選択履歴(退避)" in d for d in descs))
 
 
 # --------------------------------------------------------------------------- #
