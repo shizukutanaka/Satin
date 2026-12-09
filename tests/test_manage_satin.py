@@ -935,6 +935,8 @@ class DataExportTests(unittest.TestCase):
             "config/mood_history.jsonl": b'{"date":"2026-11-19"}\n',
             "config/user_profile.json": "{\"name\": \"太郎\"}".encode("utf-8"),
             "config/avatar_history.json": b'["a.vrm"]',
+            "config/avatar_history.fallback.json": b'["b.vrm"]',
+            "avatar_history.fallback.json": b'["c.vrm"]',
         }
         self._items = []
         for rel, data in self._contents.items():
@@ -1021,6 +1023,85 @@ class PersonalDataPathsTests(unittest.TestCase):
         descs = [d for d, _ in items]
         self.assertTrue(any("アバター選択履歴" in d for d in descs))
         self.assertTrue(any("アバター選択履歴(退避)" in d for d in descs))
+        self.assertTrue(any("アバター選択履歴(最終退避)" in d for d in descs))
+
+    def test_includes_exact_last_resort_avatar_history_path(self):
+        import avatar_model_store
+        items = manage_satin._personal_data_paths()
+        self.assertIn(
+            (
+                "アバター選択履歴(最終退避)",
+                avatar_model_store.last_resort_fallback_history_path(),
+            ),
+            items,
+        )
+
+    def test_last_resort_avatar_history_is_exported_then_purged(self):
+        import io
+        import zipfile
+        from contextlib import redirect_stdout
+        import avatar_model_store
+        import conversation_log
+        import mood
+        import user_profile
+
+        with tempfile.TemporaryDirectory() as root:
+            config_dir = os.path.join(root, "config")
+            os.makedirs(config_dir)
+            last_resort = os.path.join(root, "avatar_history.fallback.json")
+            with open(last_resort, "w", encoding="utf-8") as f:
+                json.dump(["/last-resort.vrm"], f)
+            zip_path = os.path.join(root, "memory.zip")
+            patches = [
+                mock.patch.object(manage_satin, "_ROOT", root),
+                mock.patch.object(
+                    conversation_log, "DEFAULT_LOGFILE",
+                    os.path.join(root, "avatar_event_log.jsonl"),
+                ),
+                mock.patch.object(
+                    mood, "_default_mood_path", lambda: os.path.join(config_dir, "mood.json")
+                ),
+                mock.patch.object(
+                    mood, "_default_mood_history_path",
+                    lambda: os.path.join(config_dir, "mood_history.jsonl"),
+                ),
+                mock.patch.object(
+                    user_profile, "_default_profile_path",
+                    lambda: os.path.join(config_dir, "user_profile.json"),
+                ),
+                mock.patch.object(
+                    avatar_model_store, "history_path",
+                    lambda: os.path.join(config_dir, "avatar_history.json"),
+                ),
+                mock.patch.object(
+                    avatar_model_store, "fallback_history_path",
+                    lambda: os.path.join(config_dir, "avatar_history.fallback.json"),
+                ),
+                mock.patch.object(
+                    avatar_model_store, "last_resort_fallback_history_path",
+                    lambda: last_resort,
+                ),
+            ]
+            for patcher in patches:
+                patcher.start()
+            try:
+                with redirect_stdout(io.StringIO()):
+                    manage_satin.cmd_data_export(zip_path)
+                with zipfile.ZipFile(zip_path) as zf:
+                    self.assertEqual(zf.namelist(), ["avatar_history.fallback.json"])
+
+                with redirect_stdout(io.StringIO()):
+                    manage_satin.cmd_data_purge(assume_yes=True)
+                self.assertFalse(os.path.exists(last_resort))
+
+                with mock.patch("builtins.input", return_value="y"), \
+                     redirect_stdout(io.StringIO()):
+                    manage_satin.cmd_backup_restore(zip_path, None)
+                with open(last_resort, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f), ["/last-resort.vrm"])
+            finally:
+                for patcher in reversed(patches):
+                    patcher.stop()
 
 
 # --------------------------------------------------------------------------- #

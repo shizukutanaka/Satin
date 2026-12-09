@@ -23,16 +23,21 @@ import avatar_model_store as store  # noqa: E402
 class _StoreTestBase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.mkdtemp()
-        self._hist = os.path.join(self._tmp, "avatar_history.json")
+        self._config_dir = os.path.join(self._tmp, "config")
+        os.makedirs(self._config_dir)
+        self._hist = os.path.join(self._config_dir, "avatar_history.json")
         self._legacy = os.path.join(self._tmp, "legacy_cwd.json")
         self._orig_hist = store.history_path
         self._orig_legacy = store._legacy_cwd_path
+        self._orig_repo_root = store._repo_root
         store.history_path = lambda: self._hist
         store._legacy_cwd_path = lambda: self._legacy
+        store._repo_root = lambda: self._tmp
 
     def tearDown(self):
         store.history_path = self._orig_hist
         store._legacy_cwd_path = self._orig_legacy
+        store._repo_root = self._orig_repo_root
         import shutil
         shutil.rmtree(self._tmp, ignore_errors=True)
 
@@ -127,26 +132,52 @@ class LoadHistoryTests(_StoreTestBase):
         with open(self._hist, encoding="utf-8") as f:
             self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
 
+    def test_last_resort_fallback_is_used_when_config_fallback_is_absent(self):
+        last_resort = store.last_resort_fallback_history_path()
+        with open(last_resort, "w", encoding="utf-8") as f:
+            json.dump(["/last-resort.glb"], f)
+        self.assertEqual(store.load_history(), ["/last-resort.glb"])
+
+    def test_last_resort_fallback_is_reconciled_into_canonical(self):
+        last_resort = store.last_resort_fallback_history_path()
+        with open(self._hist, "w", encoding="utf-8") as f:
+            json.dump(["/old.glb"], f)
+        with open(last_resort, "w", encoding="utf-8") as f:
+            json.dump(["/new.glb", "/old.glb"], f)
+        os.utime(self._hist, (1000, 1000))
+        os.utime(last_resort, (2000, 2000))
+
+        with self.assertLogs("avatar_model_store", level="WARNING") as logs:
+            self.assertEqual(store.load_history(), ["/new.glb", "/old.glb"])
+
+        self.assertIn("Reconciled avatar history fallback", logs.output[0])
+        with open(self._hist, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
+
     def test_multiple_fallbacks_merge_in_mtime_order_with_five_item_cap(self):
         fallback = store.fallback_history_path()
+        last_resort = store.last_resort_fallback_history_path()
         with open(self._hist, "w", encoding="utf-8") as f:
             json.dump(["/canonical.glb"], f)
         with open(fallback, "w", encoding="utf-8") as f:
             json.dump(["/mirror1.glb", "/mirror2.glb", "/mirror3.glb"], f)
+        with open(last_resort, "w", encoding="utf-8") as f:
+            json.dump(["/resort1.glb", "/resort2.glb"], f)
         with open(self._legacy, "w", encoding="utf-8") as f:
             json.dump(["/legacy1.glb", "/legacy2.glb", "/legacy3.glb"], f)
         os.utime(self._hist, (1000, 1000))
         os.utime(self._legacy, (2000, 2000))
         os.utime(fallback, (3000, 3000))
+        os.utime(last_resort, (4000, 4000))
 
         self.assertEqual(
             store.load_history(),
             [
+                "/resort1.glb",
+                "/resort2.glb",
                 "/mirror1.glb",
                 "/mirror2.glb",
                 "/mirror3.glb",
-                "/legacy1.glb",
-                "/legacy2.glb",
             ],
         )
 
@@ -262,6 +293,13 @@ class ClearTests(_StoreTestBase):
             json.dump(["/fallback.glb"], f)
         self.assertTrue(store.clear())
         self.assertFalse(os.path.exists(fallback))
+
+    def test_removes_last_resort_fallback_too(self):
+        last_resort = store.last_resort_fallback_history_path()
+        with open(last_resort, "w", encoding="utf-8") as f:
+            json.dump(["/last-resort.glb"], f)
+        self.assertTrue(store.clear())
+        self.assertFalse(os.path.exists(last_resort))
 
     def test_returns_false_when_nothing_to_remove(self):
         self.assertFalse(store.clear())

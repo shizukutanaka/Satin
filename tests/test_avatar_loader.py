@@ -121,6 +121,7 @@ class FallbackHistoryTests(unittest.TestCase):
 
         try:
             with mock.patch.object(avatar_model_store, "history_path", lambda: canonical), \
+                 mock.patch.object(avatar_model_store, "_repo_root", lambda: self._tmp), \
                  mock.patch.object(avatar_loader, "_store", avatar_model_store):
                 os.chdir(cwd_a)
                 with mock.patch.object(
@@ -135,6 +136,62 @@ class FallbackHistoryTests(unittest.TestCase):
                 self.assertTrue(os.path.exists(mirror))
                 with open(mirror, encoding="utf-8") as f:
                     self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
+                self.assertFalse(
+                    os.path.exists(avatar_model_store.last_resort_fallback_history_path())
+                )
+
+                os.chdir(cwd_b)
+                self.assertFalse(os.path.exists("avatar_history.json"))
+                next_app = self._app()
+                with self.assertLogs("avatar_model_store", level="WARNING") as logs:
+                    next_app.load_history()
+        finally:
+            os.chdir(original_cwd)
+
+        self.assertEqual(next_app.history, ["/new.glb", "/old.glb"])
+        self.assertTrue(any("Reconciled avatar history fallback" in m for m in logs.output))
+        with open(canonical, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
+
+    def test_last_resort_mirror_survives_config_failure_and_cwd_change(self):
+        config_dir = os.path.join(self._tmp, "config")
+        os.makedirs(config_dir)
+        canonical = os.path.join(config_dir, "avatar_history.json")
+        with open(canonical, "w", encoding="utf-8") as f:
+            json.dump(["/old.glb"], f)
+        os.utime(canonical, (1000, 1000))
+        blocker = os.path.join(self._tmp, "not-a-directory")
+        with open(blocker, "w", encoding="utf-8") as f:
+            f.write("blocks config mirror creation")
+        unwritable_mirror = os.path.join(blocker, "avatar_history.fallback.json")
+        cwd_a = os.path.join(self._tmp, "cwd-a")
+        cwd_b = os.path.join(self._tmp, "cwd-b")
+        os.mkdir(cwd_a)
+        os.mkdir(cwd_b)
+        original_cwd = os.getcwd()
+        app = self._app()
+        app.history = ["/old.glb"]
+
+        try:
+            with mock.patch.object(avatar_model_store, "history_path", lambda: canonical), \
+                 mock.patch.object(avatar_model_store, "_repo_root", lambda: self._tmp), \
+                 mock.patch.object(
+                     avatar_model_store, "fallback_history_path", lambda: unwritable_mirror
+                 ), \
+                 mock.patch.object(avatar_loader, "_store", avatar_model_store):
+                os.chdir(cwd_a)
+                with mock.patch.object(
+                    avatar_model_store,
+                    "save_selection",
+                    side_effect=OSError("store unwritable"),
+                ), self.assertLogs("avatar_loader", level="WARNING") as write_logs:
+                    app.add_history("/new.glb")
+
+                last_resort = avatar_model_store.last_resort_fallback_history_path()
+                self.assertTrue(os.path.exists(last_resort))
+                with open(last_resort, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f), ["/new.glb", "/old.glb"])
+                self.assertTrue(any("fallback mirror write" in m for m in write_logs.output))
 
                 os.chdir(cwd_b)
                 self.assertFalse(os.path.exists("avatar_history.json"))
@@ -158,6 +215,7 @@ class FallbackHistoryTests(unittest.TestCase):
 
         app = self._app()
         with mock.patch.object(avatar_model_store, "history_path", lambda: canonical), \
+             mock.patch.object(avatar_model_store, "_repo_root", lambda: self._tmp), \
              mock.patch.object(avatar_model_store, "_legacy_cwd_path", lambda: fallback), \
              mock.patch.object(avatar_loader, "HISTORY_FILE", fallback), \
              mock.patch.object(avatar_loader, "_store", avatar_model_store):

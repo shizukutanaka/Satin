@@ -49,24 +49,31 @@ def _write_history_file(path, history):
 def _mirror_fallback_history(history):
     if _store is None:
         return
-    get_path = getattr(_store, "fallback_history_path", None)
-    if not callable(get_path):
-        return
-    mirror_path = None
-    try:
-        mirror_path = get_path()
-        if not isinstance(mirror_path, str) or not mirror_path:
-            raise ValueError("invalid fallback history path")
-        if os.path.abspath(mirror_path) == os.path.abspath(HISTORY_FILE):
-            return
-        _write_history_file(mirror_path, history)
-    except Exception as e:
-        logger.warning(
-            "Avatar history fallback mirror write to %s failed; "
-            "cross-directory recovery may be unavailable: %s",
-            mirror_path if mirror_path is not None else "<unknown>",
-            e,
-        )
+
+    def write_one(getter_name):
+        get_path = getattr(_store, getter_name, None)
+        if not callable(get_path):
+            return False
+        mirror_path = None
+        try:
+            mirror_path = get_path()
+            if not isinstance(mirror_path, str) or not mirror_path:
+                raise ValueError("invalid fallback history path")
+            if os.path.abspath(mirror_path) == os.path.abspath(HISTORY_FILE):
+                return False
+            _write_history_file(mirror_path, history)
+            return True
+        except Exception as e:
+            logger.warning(
+                "Avatar history fallback mirror write to %s failed; "
+                "cross-directory recovery may be unavailable: %s",
+                mirror_path if mirror_path is not None else "<unknown>",
+                e,
+            )
+            return False
+
+    if not write_one("fallback_history_path"):
+        write_one("last_resort_fallback_history_path")
 
 
 class AvatarLoaderApp:
