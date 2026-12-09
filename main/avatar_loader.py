@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 import tempfile
 
 try:
@@ -15,6 +16,8 @@ except ImportError:
 SUPPORTED_EXTS = [".vrm", ".fbx", ".glb", ".gltf"]
 HISTORY_FILE = "avatar_history.json"
 THUMBNAIL_SIZE = (80, 80)
+
+logger = logging.getLogger(__name__)
 
 # 選択したアバターを本体 3D GUI と共有するための永続ストア。未import時は
 # 従来の cwd 相対 avatar_history.json 挙動へフォールバックする。
@@ -109,7 +112,17 @@ class AvatarLoaderApp:
                     data = json.load(f)
                 # 破損ファイルが list 以外（dict/str 等）でも後続の
                 # add_history().insert() が壊れないよう list のみ採用する
-                self.history = [str(p) for p in data] if isinstance(data, list) else []
+                self.history = []
+                if isinstance(data, list):
+                    for item in data:
+                        if isinstance(item, str):
+                            self.history.append(item)
+                        else:
+                            logger.warning(
+                                "Dropping non-string avatar history entry from %s: %r",
+                                HISTORY_FILE,
+                                item,
+                            )
             except Exception:
                 self.history = []
         self.update_history_list()
