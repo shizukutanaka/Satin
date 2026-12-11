@@ -101,12 +101,17 @@ class WebPage:
         .year 等を呼ぶと AttributeError になっていた不具合への対処。）
         """
         data = dict(data)
-        ft = data.get('fetch_time')
-        if isinstance(ft, str):
-            data['fetch_time'] = datetime.fromisoformat(ft)
-        pd = data.get('published_date')
-        if isinstance(pd, str):
-            data['published_date'] = datetime.fromisoformat(pd)
+        for field in ('fetch_time', 'published_date'):
+            value = data.get(field)
+            if value is None or isinstance(value, datetime):
+                continue
+            if isinstance(value, str):
+                data[field] = datetime.fromisoformat(value)
+            else:
+                raise ValueError(
+                    f"{field} must be an ISO format string or datetime, "
+                    f"got {type(value).__name__}: {value!r}"
+                )
         return cls(**data)
 
 
