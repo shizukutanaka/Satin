@@ -69,8 +69,15 @@ class YouTubeVideo:
         """
         data = dict(data)
         pub = data.get('published_at')
-        if isinstance(pub, str):
+        if isinstance(pub, datetime):
+            pass
+        elif isinstance(pub, str):
             data['published_at'] = datetime.fromisoformat(pub)
+        else:
+            raise ValueError(
+                "published_at must be an ISO format string or datetime, "
+                f"got {type(pub).__name__}: {pub!r}"
+            )
         return cls(**data)
 
 
