@@ -53,16 +53,43 @@ class PluginMetadata:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'PluginMetadata':
         """Create PluginMetadata from dictionary"""
+        data = dict(data)
+        if 'version' in data and not isinstance(data['version'], str):
+            raise ValueError(
+                "version must be str, "
+                f"got {type(data['version']).__name__}: {data['version']!r}"
+            )
         if 'dependencies' in data:
             deps = []
-            for dep in data['dependencies']:
+            for index, dep in enumerate(data['dependencies']):
                 if isinstance(dep, dict):
+                    if 'version' in dep and not isinstance(dep['version'], str):
+                        raise ValueError(
+                            f"dependencies[{index}].version must be str, "
+                            f"got {type(dep['version']).__name__}: {dep['version']!r}"
+                        )
+                    if 'optional' in dep and not isinstance(dep['optional'], bool):
+                        raise ValueError(
+                            f"dependencies[{index}].optional must be bool, "
+                            f"got {type(dep['optional']).__name__}: {dep['optional']!r}"
+                        )
                     deps.append(PluginDependency(**dep))
                 elif isinstance(dep, (list, tuple)) and len(dep) >= 2:
+                    if not isinstance(dep[1], str):
+                        raise ValueError(
+                            f"dependencies[{index}].version must be str, "
+                            f"got {type(dep[1]).__name__}: {dep[1]!r}"
+                        )
+                    optional = dep[2] if len(dep) > 2 else False
+                    if not isinstance(optional, bool):
+                        raise ValueError(
+                            f"dependencies[{index}].optional must be bool, "
+                            f"got {type(optional).__name__}: {optional!r}"
+                        )
                     deps.append(PluginDependency(
                         name=dep[0],
                         version=dep[1],
-                        optional=dep[2] if len(dep) > 2 else False
+                        optional=optional
                     ))
             data['dependencies'] = deps
         
@@ -92,6 +119,9 @@ class PluginConfig:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'PluginConfig':
         """Create PluginConfig from dictionary"""
+        data = dict(data)
+        if 'enabled' in data and not isinstance(data['enabled'], bool):
+            data['enabled'] = False
         if 'metadata' in data and data['metadata'] is not None:
             data['metadata'] = PluginMetadata.from_dict(data['metadata'])
         if 'status' in data and isinstance(data['status'], str):

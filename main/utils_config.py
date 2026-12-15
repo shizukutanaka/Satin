@@ -60,8 +60,14 @@ class ConfigSchema:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'ConfigSchema':
         """辞書からConfigSchemaオブジェクトを生成"""
+        version = data.get("version", "1.0.0")
+        if not isinstance(version, str):
+            raise ValueError(
+                "version must be str, "
+                f"got {type(version).__name__}: {version!r}"
+            )
         return cls(
-            version=data.get("version", "1.0.0"),
+            version=version,
             settings=data.get("settings", {}),
             plugins=data.get("plugins", [])
         )
