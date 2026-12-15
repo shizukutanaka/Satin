@@ -658,38 +658,65 @@ class MoodTracker:
         raw_gh = data.get("gift_history", {})
 
         def _valid_number(val) -> bool:
-            return (
-                isinstance(val, (int, float))
-                and not isinstance(val, bool)
-                and math.isfinite(float(val))
-            )
+            if not isinstance(val, (int, float)) or isinstance(val, bool):
+                return False
+            try:
+                return math.isfinite(float(val))
+            except OverflowError:
+                return False
 
-        def _f(val, default):
-            return float(val) if _valid_number(val) else float(default)
+        def _f(val, default, minimum=None, maximum=None):
+            if not _valid_number(val):
+                return float(default)
+            number = float(val)
+            if minimum is not None and number < minimum:
+                return float(default)
+            if maximum is not None and number > maximum:
+                return float(default)
+            return number
 
         def _i(val, default):
-            return int(val) if _valid_number(val) else int(default)
+            if not _valid_number(val) or not float(val).is_integer() or float(val) < 0:
+                return int(default)
+            return int(val)
+
+        def _valid_iso_date(val) -> bool:
+            if not isinstance(val, str) or not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+                return False
+            try:
+                import datetime
+                datetime.date.fromisoformat(val)
+                return True
+            except ValueError:
+                return False
+
+        def _date(val):
+            return val if _valid_iso_date(val) else ""
+
+        gift_history = {}
+        if isinstance(raw_gh, dict):
+            for key, value in raw_gh.items():
+                if isinstance(key, str) and _valid_iso_date(value):
+                    gift_history[key] = value
 
         return cls(
-            affinity=_f(data.get("affinity"), AFFINITY_START),
+            affinity=_f(
+                data.get("affinity"), AFFINITY_START,
+                minimum=AFFINITY_MIN, maximum=AFFINITY_MAX,
+            ),
             interactions=_i(data.get("interactions"), 0),
-            last_interaction_time=_f(data.get("last_interaction_time"), 0.0),
-            first_interaction_time=_f(data.get("first_interaction_time"), 0.0),
+            last_interaction_time=_f(data.get("last_interaction_time"), 0.0, minimum=0.0),
+            first_interaction_time=_f(data.get("first_interaction_time"), 0.0, minimum=0.0),
             last_anniversary_days=_i(data.get("last_anniversary_days"), 0),
             confession_done=bool(data.get("confession_done", False)),
-            last_login_date=(
-                data.get("last_login_date")
-                if isinstance(data.get("last_login_date"), str)
-                else ""
-            ),
+            last_login_date=_date(data.get("last_login_date")),
             login_streak=_i(data.get("login_streak"), 0),
-            gift_history=raw_gh if isinstance(raw_gh, dict) else {},
-            daily_gain_date=(
-                data.get("daily_gain_date")
-                if isinstance(data.get("daily_gain_date"), str)
-                else ""
+            gift_history=gift_history,
+            daily_gain_date=_date(data.get("daily_gain_date")),
+            daily_gain_total=_f(
+                data.get("daily_gain_total"), 0.0,
+                minimum=0.0, maximum=_MAX_DAILY_CONVERSATION_GAIN,
             ),
-            daily_gain_total=_f(data.get("daily_gain_total"), 0.0),
             **kwargs,
         )
 

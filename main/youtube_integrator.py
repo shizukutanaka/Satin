@@ -78,6 +78,13 @@ class YouTubeVideo:
                 "published_at must be an ISO format string or datetime, "
                 f"got {type(pub).__name__}: {pub!r}"
             )
+        for field in ('duration', 'view_count', 'like_count', 'comment_count'):
+            value = data.get(field)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(
+                    f"{field} must be a non-negative int, "
+                    f"got {type(value).__name__}: {value!r}"
+                )
         return cls(**data)
 
 
