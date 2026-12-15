@@ -132,8 +132,6 @@ class PluginConfig:
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
         data = asdict(self)
-        if 'metadata' in data and data['metadata'] is not None:
-            data['metadata'] = asdict(data['metadata'])
         if 'status' in data and isinstance(data['status'], PluginStatus):
             data['status'] = data['status'].value
         return data
@@ -145,7 +143,13 @@ class PluginConfig:
         if 'enabled' in data and not isinstance(data['enabled'], bool):
             data['enabled'] = False
         if 'metadata' in data and data['metadata'] is not None:
-            data['metadata'] = PluginMetadata.from_dict(data['metadata'])
+            metadata = data['metadata']
+            if not isinstance(metadata, dict):
+                raise ValueError(
+                    "metadata must be dict or None, "
+                    f"got {type(metadata).__name__}: {metadata!r}"
+                )
+            data['metadata'] = PluginMetadata.from_dict(metadata)
         if 'status' in data:
             status = data['status']
             if isinstance(status, str):
