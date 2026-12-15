@@ -103,7 +103,14 @@ class WebPage:
         data = dict(data)
         for field in ('fetch_time', 'published_date'):
             value = data.get(field)
-            if value is None or isinstance(value, datetime):
+            if value is None:
+                if field == 'published_date':
+                    continue
+                raise ValueError(
+                    f"{field} must be an ISO format string or datetime, "
+                    f"got {type(value).__name__}: {value!r}"
+                )
+            if isinstance(value, datetime):
                 continue
             if isinstance(value, str):
                 data[field] = datetime.fromisoformat(value)

@@ -91,11 +91,17 @@ class WebPageDatetimeFieldGuardTests(unittest.TestCase):
         self.assertEqual(page.fetch_time, ft)
         self.assertEqual(page.published_date, pd)
 
-    def test_missing_and_none_fields_unchanged(self):
-        page = self._restore()
-        self.assertIsInstance(page.fetch_time, datetime)
+    def test_missing_and_none_fetch_time_raise_reasoned_value_error(self):
+        for kwargs in ({}, {"fetch_time": None}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError) as cm:
+                    self._restore(**kwargs)
+                self.assertIn("fetch_time must be an ISO format string or datetime", str(cm.exception))
+
+    def test_missing_and_none_published_date_remain_none(self):
+        page = self._restore(fetch_time="2024-06-07T08:09:10")
         self.assertIsNone(page.published_date)
-        page = self._restore(published_date=None)
+        page = self._restore(fetch_time="2024-06-07T08:09:10", published_date=None)
         self.assertIsNone(page.published_date)
 
 

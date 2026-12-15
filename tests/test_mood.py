@@ -1528,6 +1528,65 @@ class FromDictInvalidValueTests(unittest.TestCase):
         self.assertEqual(m._last_login_date, "")
         self.assertEqual(m._daily_gain_date, "")
 
+    def test_out_of_range_affinity_uses_default_instead_of_extreme_clamp(self):
+        for bad in (-0.1, -1, 100.1, 101, 10 ** 100, 10 ** 1000):
+            with self.subTest(bad=bad):
+                m = MoodTracker.from_dict({"affinity": bad, "interactions": 3})
+                self.assertEqual(m.affinity, AFFINITY_START)
+                self.assertEqual(m.interactions, 3)
+
+    def test_negative_counts_and_timestamps_use_zero(self):
+        cases = (
+            ("interactions", "interactions"),
+            ("last_interaction_time", "_last_interaction_time"),
+            ("first_interaction_time", "_first_interaction_time"),
+            ("last_anniversary_days", "_last_anniversary_days"),
+            ("login_streak", "_login_streak"),
+            ("daily_gain_total", "_daily_gain_total"),
+        )
+        for field, attr in cases:
+            with self.subTest(field=field):
+                m = MoodTracker.from_dict({field: -1, "affinity": 70.0})
+                self.assertEqual(getattr(m, attr), 0)
+                self.assertEqual(m.affinity, 70.0)
+
+    def test_daily_gain_total_above_daily_cap_uses_zero(self):
+        m = MoodTracker.from_dict({"daily_gain_total": 30.1, "affinity": 70.0})
+        self.assertEqual(m._daily_gain_total, 0.0)
+        self.assertEqual(m.affinity, 70.0)
+
+    def test_non_finite_or_fractional_counts_still_use_zero(self):
+        for field in ("interactions", "last_anniversary_days", "login_streak"):
+            for bad in (1.5, float("nan"), float("inf")):
+                with self.subTest(field=field, bad=bad):
+                    m = MoodTracker.from_dict({field: bad})
+                    attr = field if field == "interactions" else "_" + field
+                    self.assertEqual(getattr(m, attr), 0)
+
+    def test_malformed_date_strings_use_empty_string(self):
+        for field in ("last_login_date", "daily_gain_date"):
+            for bad in ("not-a-date", "2024-13-01", "2024-02-30"):
+                with self.subTest(field=field, bad=bad):
+                    m = MoodTracker.from_dict({field: bad})
+                    self.assertEqual(getattr(m, "_" + field), "")
+
+    def test_valid_date_strings_roundtrip(self):
+        m = MoodTracker.from_dict({
+            "last_login_date": "2024-02-29",
+            "daily_gain_date": "2024-03-01",
+        })
+        self.assertEqual(m._last_login_date, "2024-02-29")
+        self.assertEqual(m._daily_gain_date, "2024-03-01")
+
+    def test_gift_history_drops_non_string_or_malformed_dates(self):
+        m = MoodTracker.from_dict({"gift_history": {
+            "valid": "2024-02-29",
+            "junk": "not-a-date",
+            "bad_month": "2024-13-01",
+            "non_string": 20240229,
+        }})
+        self.assertEqual(m._gift_history, {"valid": "2024-02-29"})
+
     def test_nan_and_bool_config_positive_delta_use_default(self):
         for bad in (float("nan"), float("inf"), True):
             with self.subTest(bad=bad):

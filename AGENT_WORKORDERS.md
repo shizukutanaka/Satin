@@ -26,7 +26,7 @@
 1. **1 機能 = 1 コミット**。
 2. **revert-verify**: テストを追加したら、修正コードを `git stash` して「修正が無いと
    新テストが落ちる」ことを必ず確認してから戻す。落ちないテストは無意味。
-3. コミット前に **`python -m pytest tests/ -q` が full green**（現状 **2,939 passed**）
+3. コミット前に **`python -m pytest tests/ -q` が full green**（現状 **3,086 passed**）
    かつ **`ruff check main/ tests/` が clean**。
 4. **実データ汚染禁止**: `tests/conftest.py` の autouse 隔離（会話ログ・ユーザー
    プロフィール）を壊さない。テスト実行後に `config/user_profile.json` /
@@ -49,7 +49,7 @@
 | S1 | **no-LLM / オフライン / プライバシー第一**を貫いた決定論的な対話・感情・記憶 | `mood.py` / `conversation_log.py` / `user_wellbeing.py` |
 | S2 | **研究駆動の安全設計**: 感情依存ガードレール・否定/強度対応感情判定・BM25 記憶想起・変化点検知・概日トーン | `usage_guardrails.py`, `mood.py`, `conversation_log.search_relevant`, `user_wellbeing.wellbeing_shift`, `persona.py`。詳細は `RESEARCH_DRIVEN_IMPROVEMENTS_PY.md` |
 | S3 | **完全なデータ消去経路**（プライバシーの実効性）: GUI `/forget-all` と CLI `data purge` が会話・好感度・プロフィール・アバター履歴を一括消去 | `avatar_3d_autonomous_tts._erase_all_user_data`, `manage_satin.cmd_data_purge` |
-| S4 | **強固なテスト文化**: 2,939 件、revert-verify 規約、conftest によるデータ隔離、optional-import フォールバック様式 | `tests/`, `tests/conftest.py` |
+| S4 | **強固なテスト文化**: 3,086 件、revert-verify 規約、conftest によるデータ隔離、optional-import フォールバック様式 | `tests/`, `tests/conftest.py` |
 | S5 | **セキュリティ修正済み**: CSRF・SSRF・CSV 式インジェクション・Zip Slip・原子的書き込み・0600 権限 | `dashboard.py`, `fsutil.py`, `backup_manager.py` ほか（CHANGELOG / SPECIFICATION 参照） |
 | S6 | **単一エントリポイント + 依存の single-source** | `satin_launcher.py`, `dependency_manifest.py` |
 | S7 | **多言語対応（会話 + GUI クローム）** | 全 `_cmd_*_gui` と `MainWindow._autonomous_label` が `lang` 出し分け |

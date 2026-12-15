@@ -388,6 +388,11 @@ class GetVideoInfoCorruptedCacheTests(unittest.TestCase):
         corrupted["published_at"] = "not-an-iso-date"
         self._assert_corrupted_cache_is_evicted_and_refetched(corrupted)
 
+    def test_corrupted_numeric_count_cache_is_evicted_and_refetched(self):
+        corrupted = self._make_video("bad").to_dict()
+        corrupted["view_count"] = float("nan")
+        self._assert_corrupted_cache_is_evicted_and_refetched(corrupted)
+
     def test_non_dict_cache_is_evicted_and_refetched(self):
         self._assert_corrupted_cache_is_evicted_and_refetched("not-a-dict")
 
