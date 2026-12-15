@@ -155,5 +155,63 @@ class PluginConfigStatusBoundaryTests(unittest.TestCase):
             PluginConfig.from_dict({"status": "bogus"})
 
 
+class PluginConfigMetadataRoundTripTests(unittest.TestCase):
+    def test_metadata_attached_config_update_path_round_trips(self):
+        manager, instance = _manager_with_plugin(initial_enabled=True)
+        manager.plugins["demo"].metadata = PluginMetadata.from_dict({
+            "name": "demo",
+            "version": "1.2.3",
+            "description": "realistic plugin metadata",
+            "author": "Satin",
+            "url": "https://example.invalid/demo",
+            "license": "MIT",
+            "type": "extension",
+            "dependencies": [
+                {"name": "base", "version": "1.0.0", "optional": False},
+            ],
+        })
+
+        result = manager.update_plugin_config("demo", {
+            "settings": {"keep": "me", "added": True},
+        })
+
+        self.assertTrue(result)
+        updated = manager.plugins["demo"]
+        self.assertEqual(updated.settings, {"keep": "me", "added": True})
+        self.assertIs(updated.enabled, True)
+        self.assertIs(updated.status, PluginStatus.ENABLED)
+        self.assertEqual(updated.metadata.name, "demo")
+        self.assertEqual(updated.metadata.version, "1.2.3")
+        self.assertEqual(updated.metadata.description, "realistic plugin metadata")
+        self.assertIs(updated.metadata.type, PluginType.EXTENSION)
+        self.assertEqual(updated.metadata.dependencies[0].name, "base")
+        self.assertEqual(updated.metadata.dependencies[0].version, "1.0.0")
+        self.assertIs(updated.metadata.dependencies[0].optional, False)
+        self.assertEqual(instance.enable_calls, 0)
+        self.assertEqual(instance.disable_calls, 0)
+
+        serialized = updated.to_dict()
+        self.assertIsInstance(serialized["metadata"], dict)
+        restored = PluginConfig.from_dict(serialized)
+        self.assertEqual(restored.metadata.name, "demo")
+        self.assertIs(restored.status, PluginStatus.ENABLED)
+
+    def test_non_dict_metadata_raises_field_named_value_error(self):
+        bad_values = (
+            "not-a-dict",
+            1,
+            ["name", "version"],
+            [("name", "demo"), ("version", "1.0.0")],
+            True,
+        )
+        for bad in bad_values:
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    rf"metadata.*dict.*{type(bad).__name__}",
+                ):
+                    PluginConfig.from_dict({"metadata": bad})
+
+
 if __name__ == "__main__":
     unittest.main()
