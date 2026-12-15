@@ -54,6 +54,9 @@ class PluginMetadata:
     def from_dict(cls, data: Dict[str, Any]) -> 'PluginMetadata':
         """Create PluginMetadata from dictionary"""
         data = dict(data)
+        missing = [key for key in ('name', 'version') if key not in data]
+        if missing:
+            raise ValueError(f"missing required key(s): {', '.join(missing)}")
         if 'version' in data and not isinstance(data['version'], str):
             raise ValueError(
                 "version must be str, "
@@ -63,6 +66,12 @@ class PluginMetadata:
             deps = []
             for index, dep in enumerate(data['dependencies']):
                 if isinstance(dep, dict):
+                    missing_dep = [key for key in ('name', 'version') if key not in dep]
+                    if missing_dep:
+                        raise ValueError(
+                            f"dependencies[{index}] missing required key(s): "
+                            f"{', '.join(missing_dep)}"
+                        )
                     if 'version' in dep and not isinstance(dep['version'], str):
                         raise ValueError(
                             f"dependencies[{index}].version must be str, "
@@ -93,8 +102,21 @@ class PluginMetadata:
                     ))
             data['dependencies'] = deps
         
-        if 'type' in data and isinstance(data['type'], str):
-            data['type'] = PluginType[data['type'].upper()]
+        if 'type' in data:
+            plugin_type = data['type']
+            if isinstance(plugin_type, str):
+                try:
+                    data['type'] = PluginType[plugin_type.upper()]
+                except KeyError:
+                    valid_types = ', '.join(member.name for member in PluginType)
+                    raise ValueError(
+                        f"type must be one of {valid_types}, got {plugin_type!r}"
+                    ) from None
+            elif not isinstance(plugin_type, PluginType):
+                raise ValueError(
+                    "type must be PluginType or str, "
+                    f"got {type(plugin_type).__name__}: {plugin_type!r}"
+                )
             
         return cls(**data)
 
@@ -124,8 +146,21 @@ class PluginConfig:
             data['enabled'] = False
         if 'metadata' in data and data['metadata'] is not None:
             data['metadata'] = PluginMetadata.from_dict(data['metadata'])
-        if 'status' in data and isinstance(data['status'], str):
-            data['status'] = PluginStatus(data['status'].lower())
+        if 'status' in data:
+            status = data['status']
+            if isinstance(status, str):
+                try:
+                    data['status'] = PluginStatus(status.lower())
+                except ValueError:
+                    valid_statuses = ', '.join(member.value for member in PluginStatus)
+                    raise ValueError(
+                        f"status must be one of {valid_statuses}, got {status!r}"
+                    ) from None
+            elif not isinstance(status, PluginStatus):
+                raise ValueError(
+                    "status must be PluginStatus or str, "
+                    f"got {type(status).__name__}: {status!r}"
+                )
         return cls(**data)
 
 
@@ -452,15 +487,16 @@ class PluginManager:
             
         current_config = self.plugins[plugin_name].to_dict()
         current_config.update(config)
+        merged_config = PluginConfig.from_dict(current_config)
         
         # Handle special fields
         if 'enabled' in config:
-            if config['enabled'] and not self.plugins[plugin_name].enabled:
+            if merged_config.enabled and not self.plugins[plugin_name].enabled:
                 return self.enable_plugin(plugin_name)
-            elif not config['enabled'] and self.plugins[plugin_name].enabled:
+            elif not merged_config.enabled and self.plugins[plugin_name].enabled:
                 return self.disable_plugin(plugin_name)
         
-        self.plugins[plugin_name] = PluginConfig.from_dict(current_config)
+        self.plugins[plugin_name] = merged_config
         return True
     
     def _check_dependencies(self, dependencies: List[PluginDependency]) -> bool:
