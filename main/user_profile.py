@@ -279,11 +279,19 @@ class UserProfile:
         interests = raw_interests if isinstance(raw_interests, list) else []
         raw_facts = data.get("facts", {})
         facts = raw_facts if isinstance(raw_facts, dict) else {}
+        raw_year = data.get("last_birthday_year", 0)
+        last_birthday_year = (
+            raw_year
+            if isinstance(raw_year, int)
+            and not isinstance(raw_year, bool)
+            and 0 <= raw_year <= 9999
+            else 0
+        )
         return cls(
             name=data.get("name", ""),
             note=data.get("note", ""),
             birthday=data.get("birthday", ""),
-            last_birthday_year=data.get("last_birthday_year", 0),
+            last_birthday_year=last_birthday_year,
             interests=interests,
             facts=facts,
         )
