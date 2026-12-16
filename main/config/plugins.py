@@ -53,18 +53,30 @@ class PluginMetadata:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'PluginMetadata':
         """Create PluginMetadata from dictionary"""
+        if not isinstance(data, dict):
+            raise ValueError(
+                "data must be dict, "
+                f"got {type(data).__name__}: {data!r}"
+            )
         data = dict(data)
         missing = [key for key in ('name', 'version') if key not in data]
         if missing:
             raise ValueError(f"missing required key(s): {', '.join(missing)}")
-        if 'version' in data and not isinstance(data['version'], str):
-            raise ValueError(
-                "version must be str, "
-                f"got {type(data['version']).__name__}: {data['version']!r}"
-            )
+        for text_field in ('name', 'version', 'description', 'author', 'url', 'license'):
+            if text_field in data and not isinstance(data[text_field], str):
+                raise ValueError(
+                    f"{text_field} must be str, "
+                    f"got {type(data[text_field]).__name__}: {data[text_field]!r}"
+                )
         if 'dependencies' in data:
+            raw_dependencies = data['dependencies']
+            if not isinstance(raw_dependencies, (list, tuple)):
+                raise ValueError(
+                    "dependencies must be list or tuple, "
+                    f"got {type(raw_dependencies).__name__}: {raw_dependencies!r}"
+                )
             deps = []
-            for index, dep in enumerate(data['dependencies']):
+            for index, dep in enumerate(raw_dependencies):
                 if isinstance(dep, dict):
                     missing_dep = [key for key in ('name', 'version') if key not in dep]
                     if missing_dep:
@@ -72,11 +84,12 @@ class PluginMetadata:
                             f"dependencies[{index}] missing required key(s): "
                             f"{', '.join(missing_dep)}"
                         )
-                    if 'version' in dep and not isinstance(dep['version'], str):
-                        raise ValueError(
-                            f"dependencies[{index}].version must be str, "
-                            f"got {type(dep['version']).__name__}: {dep['version']!r}"
-                        )
+                    for text_field in ('name', 'version'):
+                        if not isinstance(dep[text_field], str):
+                            raise ValueError(
+                                f"dependencies[{index}].{text_field} must be str, "
+                                f"got {type(dep[text_field]).__name__}: {dep[text_field]!r}"
+                            )
                     if 'optional' in dep and not isinstance(dep['optional'], bool):
                         raise ValueError(
                             f"dependencies[{index}].optional must be bool, "
@@ -84,6 +97,11 @@ class PluginMetadata:
                         )
                     deps.append(PluginDependency(**dep))
                 elif isinstance(dep, (list, tuple)) and len(dep) >= 2:
+                    if not isinstance(dep[0], str):
+                        raise ValueError(
+                            f"dependencies[{index}].name must be str, "
+                            f"got {type(dep[0]).__name__}: {dep[0]!r}"
+                        )
                     if not isinstance(dep[1], str):
                         raise ValueError(
                             f"dependencies[{index}].version must be str, "
@@ -100,6 +118,11 @@ class PluginMetadata:
                         version=dep[1],
                         optional=optional
                     ))
+                else:
+                    raise ValueError(
+                        f"dependencies[{index}] must be dict or list/tuple, "
+                        f"got {type(dep).__name__}: {dep!r}"
+                    )
             data['dependencies'] = deps
         
         if 'type' in data:
@@ -139,9 +162,24 @@ class PluginConfig:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'PluginConfig':
         """Create PluginConfig from dictionary"""
+        if not isinstance(data, dict):
+            raise ValueError(
+                "data must be dict, "
+                f"got {type(data).__name__}: {data!r}"
+            )
         data = dict(data)
         if 'enabled' in data and not isinstance(data['enabled'], bool):
             data['enabled'] = False
+        if 'settings' in data and not isinstance(data['settings'], dict):
+            raise ValueError(
+                "settings must be dict, "
+                f"got {type(data['settings']).__name__}: {data['settings']!r}"
+            )
+        if 'error' in data and data['error'] is not None and not isinstance(data['error'], str):
+            raise ValueError(
+                "error must be str or None, "
+                f"got {type(data['error']).__name__}: {data['error']!r}"
+            )
         if 'metadata' in data and data['metadata'] is not None:
             metadata = data['metadata']
             if not isinstance(metadata, dict):

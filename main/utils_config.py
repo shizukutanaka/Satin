@@ -60,16 +60,39 @@ class ConfigSchema:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'ConfigSchema':
         """辞書からConfigSchemaオブジェクトを生成"""
+        if not isinstance(data, dict):
+            raise ValueError(
+                "data must be dict, "
+                f"got {type(data).__name__}: {data!r}"
+            )
         version = data.get("version", "1.0.0")
         if not isinstance(version, str):
             raise ValueError(
                 "version must be str, "
                 f"got {type(version).__name__}: {version!r}"
             )
+        settings = data.get("settings", {})
+        if not isinstance(settings, dict):
+            raise ValueError(
+                "settings must be dict, "
+                f"got {type(settings).__name__}: {settings!r}"
+            )
+        plugins = data.get("plugins", [])
+        if not isinstance(plugins, list):
+            raise ValueError(
+                "plugins must be list, "
+                f"got {type(plugins).__name__}: {plugins!r}"
+            )
+        for index, plugin in enumerate(plugins):
+            if not isinstance(plugin, dict):
+                raise ValueError(
+                    f"plugins[{index}] must be dict, "
+                    f"got {type(plugin).__name__}: {plugin!r}"
+                )
         return cls(
             version=version,
-            settings=data.get("settings", {}),
-            plugins=data.get("plugins", [])
+            settings=settings,
+            plugins=plugins
         )
 
 def _read_config_file(file_path: Path) -> Dict[str, Any]:

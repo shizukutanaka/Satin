@@ -691,10 +691,16 @@ class Persona:
         responses = data.get("responses")
         if not isinstance(responses, dict) or not responses:
             responses = None
+        name = data.get("name", _DEFAULT_NAME)
+        if not isinstance(name, str):
+            name = _DEFAULT_NAME
+        default_lang = data.get("default_lang", _DEFAULT_LANG)
+        if not isinstance(default_lang, str):
+            default_lang = _DEFAULT_LANG
         return cls(
-            name=data.get("name", _DEFAULT_NAME),
+            name=name,
             dialogue=dialogue,
-            default_lang=data.get("default_lang", _DEFAULT_LANG),
+            default_lang=default_lang,
             lang=lang,
             responses=responses,
         )
