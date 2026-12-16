@@ -275,10 +275,26 @@ class UserProfile:
     def from_dict(cls, data: Dict) -> "UserProfile":
         if not isinstance(data, dict):
             data = {}
+
+        def _str_or_empty(value) -> str:
+            return value if isinstance(value, str) else ""
+
         raw_interests = data.get("interests", [])
-        interests = raw_interests if isinstance(raw_interests, list) else []
+        interests = (
+            [item for item in raw_interests if isinstance(item, str)]
+            if isinstance(raw_interests, list)
+            else []
+        )
         raw_facts = data.get("facts", {})
-        facts = raw_facts if isinstance(raw_facts, dict) else {}
+        facts = (
+            {
+                key: value
+                for key, value in raw_facts.items()
+                if isinstance(key, str) and isinstance(value, str)
+            }
+            if isinstance(raw_facts, dict)
+            else {}
+        )
         raw_year = data.get("last_birthday_year", 0)
         last_birthday_year = (
             raw_year
@@ -288,9 +304,9 @@ class UserProfile:
             else 0
         )
         return cls(
-            name=data.get("name", ""),
-            note=data.get("note", ""),
-            birthday=data.get("birthday", ""),
+            name=_str_or_empty(data.get("name", "")),
+            note=_str_or_empty(data.get("note", "")),
+            birthday=_str_or_empty(data.get("birthday", "")),
             last_birthday_year=last_birthday_year,
             interests=interests,
             facts=facts,
