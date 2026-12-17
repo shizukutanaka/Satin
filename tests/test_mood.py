@@ -26,6 +26,7 @@ from mood import (  # noqa: E402
     check_hurt_event,
     get_mood_tracker,
     reset_mood_tracker,
+    _clamp,
 )
 
 
@@ -95,6 +96,141 @@ class ClampTests(unittest.TestCase):
     def test_init_clamps_out_of_range(self):
         self.assertEqual(MoodTracker(affinity=999).affinity, AFFINITY_MAX)
         self.assertEqual(MoodTracker(affinity=-50).affinity, AFFINITY_MIN)
+
+
+class ConstructorFiniteGuardTests(unittest.TestCase):
+    """Regression: non-finite or unconvertible constructor numbers must fall back
+    to that field's default instead of crashing or silently maximizing affinity."""
+
+    def test_clamp_nan_uses_start_not_maximum(self):
+        self.assertEqual(_clamp(float("nan")), AFFINITY_START)
+        self.assertNotEqual(_clamp(float("nan")), AFFINITY_MAX)
+
+    def test_clamp_finite_values_are_unchanged(self):
+        self.assertEqual(_clamp(150.0), AFFINITY_MAX)
+        self.assertEqual(_clamp(50.0), 50.0)
+        self.assertEqual(_clamp(-1.0), AFFINITY_MIN)
+
+    def test_nan_affinity_uses_default_not_maximum(self):
+        m = MoodTracker(affinity=float("nan"))
+        self.assertEqual(m.affinity, AFFINITY_START)
+        self.assertNotEqual(m.affinity, AFFINITY_MAX)
+
+    def test_infinite_affinity_uses_default(self):
+        for bad in (float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                self.assertEqual(MoodTracker(affinity=bad).affinity, AFFINITY_START)
+
+    def test_huge_int_affinity_uses_default_without_overflow(self):
+        m = MoodTracker(affinity=10 ** 400)
+        self.assertEqual(m.affinity, AFFINITY_START)
+
+    def test_nonfinite_deltas_use_their_defaults(self):
+        m = MoodTracker(
+            positive_delta=float("nan"),
+            negative_delta=float("inf"),
+        )
+        self.assertEqual(m.positive_delta, 4.0)
+        self.assertEqual(m.negative_delta, 6.0)
+
+    def test_huge_int_deltas_use_their_defaults_without_overflow(self):
+        m = MoodTracker(positive_delta=10 ** 400, negative_delta=10 ** 400)
+        self.assertEqual(m.positive_delta, 4.0)
+        self.assertEqual(m.negative_delta, 6.0)
+
+    def test_nonfinite_or_huge_timestamps_and_daily_gain_use_zero(self):
+        cases = (
+            {"last_interaction_time": float("nan")},
+            {"first_interaction_time": float("inf")},
+            {"daily_gain_total": float("-inf")},
+            {"last_interaction_time": 10 ** 400},
+            {"first_interaction_time": 10 ** 400},
+            {"daily_gain_total": 10 ** 400},
+        )
+        attrs = {
+            "last_interaction_time": "_last_interaction_time",
+            "first_interaction_time": "_first_interaction_time",
+            "daily_gain_total": "_daily_gain_total",
+        }
+        for kwargs in cases:
+            field = next(iter(kwargs))
+            with self.subTest(field=field, value=kwargs[field]):
+                m = MoodTracker(**kwargs)
+                self.assertEqual(getattr(m, attrs[field]), 0.0)
+
+    def test_nonfinite_integer_fields_use_zero(self):
+        cases = (
+            ("interactions", "interactions"),
+            ("last_anniversary_days", "_last_anniversary_days"),
+            ("login_streak", "_login_streak"),
+        )
+        for field, attr in cases:
+            for bad in (float("nan"), float("inf"), "not-a-number"):
+                with self.subTest(field=field, bad=bad):
+                    m = MoodTracker(**{field: bad})
+                    self.assertEqual(getattr(m, attr), 0)
+
+    def test_finite_constructor_values_keep_legacy_conversion(self):
+        m = MoodTracker(
+            affinity="72.5",
+            interactions="7",
+            positive_delta="7.5",
+            negative_delta=9,
+            last_interaction_time="123.5",
+            first_interaction_time="100",
+            last_anniversary_days="3",
+            login_streak="2",
+            daily_gain_total="4.5",
+        )
+        self.assertEqual(m.affinity, 72.5)
+        self.assertEqual(m.interactions, 7)
+        self.assertEqual(m.positive_delta, 7.5)
+        self.assertEqual(m.negative_delta, 9.0)
+        self.assertEqual(m._last_interaction_time, 123.5)
+        self.assertEqual(m._first_interaction_time, 100.0)
+        self.assertEqual(m._last_anniversary_days, 3)
+        self.assertEqual(m._login_streak, 2)
+        self.assertEqual(m._daily_gain_total, 4.5)
+
+    def test_finite_out_of_range_affinity_still_clamps(self):
+        self.assertEqual(MoodTracker(affinity=999).affinity, AFFINITY_MAX)
+        self.assertEqual(MoodTracker(affinity=-50).affinity, AFFINITY_MIN)
+
+    def test_huge_int_config_delta_uses_default_without_overflow(self):
+        m = MoodTracker.load(None, mood_config={
+            "positive_delta": 10 ** 400,
+            "negative_delta": 10 ** 400,
+        })
+        self.assertEqual(m.positive_delta, 4.0)
+        self.assertEqual(m.negative_delta, 6.0)
+
+
+class FiniteBehaviorCompatibilityTests(unittest.TestCase):
+    """Valid persisted data and ordinary affinity movement must match legacy behavior."""
+
+    def test_valid_saved_data_loading_and_adjustment_match_legacy(self):
+        m = MoodTracker.from_dict({
+            "affinity": 72.5,
+            "interactions": 4,
+            "last_interaction_time": 123.5,
+            "first_interaction_time": 100.0,
+            "last_anniversary_days": 3,
+            "login_streak": 2,
+            "daily_gain_total": 4.5,
+        })
+        self.assertEqual(m.affinity, 72.5)
+        self.assertEqual(m.interactions, 4)
+        self.assertEqual(m._last_interaction_time, 123.5)
+        self.assertEqual(m._first_interaction_time, 100.0)
+        self.assertEqual(m._last_anniversary_days, 3)
+        self.assertEqual(m._login_streak, 2)
+        self.assertEqual(m._daily_gain_total, 4.5)
+
+        self.assertEqual(m.register("ありがとう"), 4.0)
+        self.assertEqual(m.affinity, 76.5)
+        self.assertEqual(m.interactions, 5)
+        self.assertEqual(m.adjust(-1.5), -1.5)
+        self.assertEqual(m.affinity, 75.0)
 
 
 class LevelTests(unittest.TestCase):
@@ -179,6 +315,18 @@ class AdjustTests(unittest.TestCase):
     def test_adjust_invalid_is_noop(self):
         m = MoodTracker(affinity=50)
         self.assertEqual(m.adjust("nope"), 0.0)
+        self.assertEqual(m.affinity, 50)
+
+    def test_adjust_non_finite_is_noop(self):
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                m = MoodTracker(affinity=50)
+                self.assertEqual(m.adjust(bad), 0.0)
+                self.assertEqual(m.affinity, 50)
+
+    def test_adjust_huge_int_is_noop_without_overflow(self):
+        m = MoodTracker(affinity=50)
+        self.assertEqual(m.adjust(10 ** 400), 0.0)
         self.assertEqual(m.affinity, 50)
 
     def test_adjust_does_not_touch_interactions(self):

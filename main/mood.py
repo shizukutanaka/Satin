@@ -321,7 +321,35 @@ def _polarity_weights(text_norm, positive_words, negative_words) -> Tuple[float,
     return pos, neg
 
 
+def _finite_float_or_none(value) -> Optional[float]:
+    """float へ変換できない、または非有限な値を None として返す。"""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _finite_float_or_default(value, default: float) -> float:
+    """float へ変換できない、または非有限な値を既定値へフォールバックする。"""
+    number = _finite_float_or_none(value)
+    return float(default) if number is None else number
+
+
+def _int_or_default(value, default: int) -> int:
+    """int へ変換できない値を既定値へフォールバックする。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return int(default)
+
+
 def _clamp(value: float) -> float:
+    try:
+        if not math.isfinite(value):
+            return AFFINITY_START
+    except OverflowError:
+        return AFFINITY_START
     return max(AFFINITY_MIN, min(AFFINITY_MAX, value))
 
 
@@ -386,28 +414,28 @@ class MoodTracker:
         daily_gain_date: str = "",
         daily_gain_total: float = 0.0,
     ):
-        self.affinity = _clamp(float(affinity))
-        self.interactions = int(interactions)
+        self.affinity = _clamp(_finite_float_or_default(affinity, AFFINITY_START))
+        self.interactions = _int_or_default(interactions, 0)
         self._confession_done = bool(confession_done)
         # デイリーログイン（最後にログインした日付 YYYY-MM-DD と連続日数）
         self._last_login_date = str(last_login_date or "")
-        self._login_streak = int(login_streak or 0)
+        self._login_streak = _int_or_default(login_streak or 0, 0)
         # ギフト履歴: gift_key → 最後に受け取った日付 (YYYY-MM-DD)
         self._gift_history: Dict[str, str] = (
             dict(gift_history) if isinstance(gift_history, dict) else {}
         )
         # 会話由来の好感度「上昇」の日次累計（日付が変わるとリセット）
         self._daily_gain_date = str(daily_gain_date or "")
-        self._daily_gain_total = float(daily_gain_total or 0.0)
+        self._daily_gain_total = _finite_float_or_default(daily_gain_total or 0.0, 0.0)
         self._positive = positive if positive else _DEFAULT_POSITIVE
         self._negative = negative if negative else _DEFAULT_NEGATIVE
-        self.positive_delta = float(positive_delta)
-        self.negative_delta = float(negative_delta)
-        self._last_interaction_time = float(last_interaction_time)
+        self.positive_delta = _finite_float_or_default(positive_delta, _DEFAULT_POSITIVE_DELTA)
+        self.negative_delta = _finite_float_or_default(negative_delta, _DEFAULT_NEGATIVE_DELTA)
+        self._last_interaction_time = _finite_float_or_default(last_interaction_time, 0.0)
         # 関係が始まった時刻（初回 register 時に記録）。0.0 = 未交流。
-        self._first_interaction_time = float(first_interaction_time)
+        self._first_interaction_time = _finite_float_or_default(first_interaction_time, 0.0)
         # 既に祝った記念日節目の最大日数（重複祝いを防ぐ）。
-        self._last_anniversary_days = int(last_anniversary_days)
+        self._last_anniversary_days = _int_or_default(last_anniversary_days, 0)
         # シングルトン共有時の競合を防ぐ: affinity / interactions /
         # last_interaction_time は複数スレッド（自律モード + TTS ハンドラ等）から
         # 同時に更新されうるため、Lock で read-modify-write を保護する。
@@ -485,7 +513,9 @@ class MoodTracker:
         """
         try:
             d = float(delta)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+        if not math.isfinite(d):
             return 0.0
         with self._lock:
             before = self.affinity
@@ -754,19 +784,21 @@ def _kwargs_from_mood_config(mood_config: Optional[Dict]) -> Dict:
     if isinstance(neg, dict) and neg:
         kwargs["negative"] = neg
     pos_delta = mood_config.get("positive_delta")
+    pos_delta_value = _finite_float_or_none(pos_delta)
     if (
         isinstance(pos_delta, (int, float))
         and not isinstance(pos_delta, bool)
-        and math.isfinite(float(pos_delta))
+        and pos_delta_value is not None
     ):
-        kwargs["positive_delta"] = float(pos_delta)
+        kwargs["positive_delta"] = pos_delta_value
     neg_delta = mood_config.get("negative_delta")
+    neg_delta_value = _finite_float_or_none(neg_delta)
     if (
         isinstance(neg_delta, (int, float))
         and not isinstance(neg_delta, bool)
-        and math.isfinite(float(neg_delta))
+        and neg_delta_value is not None
     ):
-        kwargs["negative_delta"] = float(neg_delta)
+        kwargs["negative_delta"] = neg_delta_value
     return kwargs
 
 
