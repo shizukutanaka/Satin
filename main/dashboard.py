@@ -1,4 +1,5 @@
 import html as _html
+import math
 import os
 import json
 from datetime import datetime
@@ -841,14 +842,16 @@ def _coerce_affinity(value, default: float = 0.0) -> float:
 
     JSON の ``"affinity": null`` は dict.get の既定値を経由せず None を返すため、
     float(None) が TypeError を送出して /mood/history が 500 になる。手編集や
-    バックアップ復元で壊れた履歴行に対し、None / 非数値なら default を返す。
+    バックアップ復元で壊れた履歴行に対し、None / 非数値 / 非有限値なら
+    default を返す。
     """
     if value is None:
         return default
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
         return default
+    return result if math.isfinite(result) else default
 
 
 def _conversation_stats(log_path: str) -> dict:

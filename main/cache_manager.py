@@ -453,7 +453,7 @@ class CacheManager:
         raw_value = self.settings.get(key, default)
         try:
             value = int(raw_value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             logger.warning(
                 "Invalid cache manager setting. Falling back to default.",
                 extra={"setting": key, "value": raw_value, "default": default},

@@ -94,6 +94,16 @@ class CoerceAffinityTests(unittest.TestCase):
     def test_negative_value(self):
         self.assertEqual(_coerce_affinity(-5.0), -5.0)
 
+    def test_huge_int_returns_default(self):
+        """float(10**400) raises OverflowError and must fall back, not escape."""
+        self.assertEqual(_coerce_affinity(10**400), 0.0)
+
+    def test_infinity_returns_default(self):
+        self.assertEqual(_coerce_affinity(float("inf")), 0.0)
+
+    def test_nan_returns_default(self):
+        self.assertEqual(_coerce_affinity(float("nan")), 0.0)
+
 
 # ---------------------------------------------------------------------------
 # _resolve_port

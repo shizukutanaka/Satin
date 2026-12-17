@@ -256,5 +256,24 @@ class ThreadSafetyTests(unittest.TestCase):
         self.assertIsInstance(self.cm._cache_lock, type(_t.Lock()))
 
 
+class ValidatedIntOverflowTests(unittest.TestCase):
+    """Regression: non-finite numeric settings must fall back to defaults."""
+
+    def _validated_int(self, raw_value, default=3600, minimum=1):
+        import cache_manager
+        cm = object.__new__(cache_manager.CacheManager)
+        cm.settings = {"cache_ttl": raw_value}
+        return cache_manager.CacheManager._validated_int(
+            cm, "cache_ttl", default=default, minimum=minimum
+        )
+
+    def test_positive_infinity_falls_back_to_default(self):
+        """JSON 1e999 becomes float inf; int(inf) must not escape as OverflowError."""
+        self.assertEqual(self._validated_int(float("inf")), 3600)
+
+    def test_negative_infinity_falls_back_to_default(self):
+        self.assertEqual(self._validated_int(float("-inf")), 3600)
+
+
 if __name__ == "__main__":
     unittest.main()
