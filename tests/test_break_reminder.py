@@ -232,6 +232,18 @@ class BreakReminderFromConfigTests(unittest.TestCase):
         br = BreakReminder.from_config({"work_minutes": "45"})
         self.assertEqual(br.session.work_minutes, 45)
 
+    def test_from_config_infinity_values_use_defaults(self):
+        """JSON Infinity/-Infinity values must fall back to defaults."""
+        for bad in (float("inf"), float("-inf")):
+            with self.subTest(value=bad):
+                br = BreakReminder.from_config({"work_minutes": bad})
+                self.assertEqual(br.session.work_minutes, _DEFAULT_WORK_MINUTES)
+
+    def test_from_config_nan_uses_default(self):
+        """Existing NaN handling: NaN falls back to the default in from_config."""
+        br = BreakReminder.from_config({"work_minutes": float("nan")})
+        self.assertEqual(br.session.work_minutes, _DEFAULT_WORK_MINUTES)
+
 
 class LoadBreakReminderTests(unittest.TestCase):
     def test_load_returns_break_reminder_instance(self):
@@ -355,6 +367,20 @@ class BreakReminderSessionClampTests(unittest.TestCase):
         from break_reminder import BreakReminder
         r = BreakReminder.from_config({"work_minutes": 0})
         self.assertGreaterEqual(r.session.work_minutes, 1)
+
+    def test_non_finite_values_clamped_to_one(self):
+        """Infinity and NaN are invalid durations and use the minimum value."""
+        keys = (
+            "work_minutes",
+            "short_break_minutes",
+            "long_break_minutes",
+            "cycles_before_long",
+        )
+        for key in keys:
+            for bad in (float("inf"), float("-inf"), float("nan")):
+                with self.subTest(key=key, value=bad):
+                    s = BreakReminderSession(**{key: bad})
+                    self.assertEqual(getattr(s, key), 1)
 
 
 if __name__ == "__main__":

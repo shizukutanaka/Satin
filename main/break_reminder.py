@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from typing import Callable, List, Optional
@@ -23,6 +24,23 @@ _DEFAULT_WORK_MINUTES = 25
 _DEFAULT_SHORT_BREAK = 5
 _DEFAULT_LONG_BREAK = 15
 _DEFAULT_CYCLES_BEFORE_LONG = 4
+
+
+def _is_nonfinite_number(value) -> bool:
+    try:
+        return not math.isfinite(value)
+    except (TypeError, OverflowError):
+        return False
+
+
+def _positive_int(value) -> int:
+    if _is_nonfinite_number(value):
+        return 1
+    try:
+        return max(1, int(value))
+    except OverflowError:
+        return 1
+
 
 _REMINDER_MESSAGES = {
     "ja": {
@@ -54,10 +72,10 @@ class BreakReminderSession:
     ):
         # Clamp to safe minimums: 0 or negative values cause division-by-zero or
         # immediate-fire loops. 1 is the smallest meaningful value for each.
-        self.work_minutes = max(1, int(work_minutes))
-        self.short_break_minutes = max(1, int(short_break_minutes))
-        self.long_break_minutes = max(1, int(long_break_minutes))
-        self.cycles_before_long = max(1, int(cycles_before_long))
+        self.work_minutes = _positive_int(work_minutes)
+        self.short_break_minutes = _positive_int(short_break_minutes)
+        self.long_break_minutes = _positive_int(long_break_minutes)
+        self.cycles_before_long = _positive_int(cycles_before_long)
 
         self.completed_cycles: int = 0
         self.is_on_break: bool = False
@@ -136,7 +154,7 @@ class BreakReminder:
     def from_config(cls, config: Optional[dict] = None, **kwargs) -> "BreakReminder":
         """設定辞書（config/plugins/break_reminder.json の内容）から生成。
 
-        値が null / 非数値の場合は既定値にフォールバックする。dict.get(key, default)
+        値が null / 非数値 / 非有限値の場合は既定値にフォールバックする。dict.get(key, default)
         はキーが存在し値が null のとき default ではなく None を返すため、int(None) が
         TypeError になり機能ごと無効化されるのを防ぐ。
         """
@@ -145,11 +163,11 @@ class BreakReminder:
 
         def _i(key, default):
             val = config.get(key)
-            if val is None:
+            if val is None or _is_nonfinite_number(val):
                 return int(default)
             try:
                 return int(val)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return int(default)
 
         return cls(
