@@ -16,7 +16,7 @@ sys.path.insert(0, _MAIN)
 from daily_summary import (  # noqa: E402
     daily_summary, summary_greeting, yesterday_summary, yesterday_greeting,
     _load_jsonl, _date_str, _default_event_log, _default_mood_history,
-    interaction_streak,
+    interaction_streak, _as_float_or_none,
 )
 # Captured at collection time (module import), matching how daily_summary.py's
 # own _DEFAULT_EVENT_LOG was captured — an in-test attribute lookup would
@@ -678,6 +678,23 @@ class SummaryGreetingTests(unittest.TestCase):
         result = summary_greeting(lang="", **self._kwargs())
         self.assertIsInstance(result, str)
         self.assertGreater(len(result), 0)
+
+
+class AsFloatOrNoneOverflowTests(unittest.TestCase):
+    """Regression: unconvertible or non-finite affinity values degrade to None."""
+
+    def test_huge_int_returns_none(self):
+        """float(10**400) raises OverflowError; broken history rows must not crash."""
+        self.assertIsNone(_as_float_or_none(10**400))
+
+    def test_infinity_returns_none(self):
+        self.assertIsNone(_as_float_or_none(float("inf")))
+
+    def test_negative_infinity_returns_none(self):
+        self.assertIsNone(_as_float_or_none(float("-inf")))
+
+    def test_nan_returns_none(self):
+        self.assertIsNone(_as_float_or_none(float("nan")))
 
 
 if __name__ == "__main__":

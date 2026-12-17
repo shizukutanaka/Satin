@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
@@ -107,16 +108,17 @@ def _load_jsonl(path: str, include_archives: bool = False) -> List[Dict]:
 def _as_float_or_none(value) -> Optional[float]:
     """affinity 等の数値フィールドを安全に float へ変換する。
 
-    null / 非数値（手編集・破損した履歴行）の場合は None を返す。これにより
-    後続の減算 (affinity - prev) や ``f"{affinity:.1f}"`` 整形が TypeError /
-    ValueError でクラッシュするのを防ぐ。
+    null / 非数値 / 非有限値（手編集・破損した履歴行）の場合は None を返す。
+    これにより後続の減算 (affinity - prev) や ``f"{affinity:.1f}"`` 整形が
+    TypeError / ValueError / OverflowError でクラッシュするのを防ぐ。
     """
     if value is None:
         return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return result if math.isfinite(result) else None
 
 
 def _date_str(ts: float) -> str:
