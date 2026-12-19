@@ -1,11 +1,11 @@
 """
-Unit tests for dashboard.py pure-logic helpers (Flask-independent).
+Unit tests for dashboard.py pure-logic helpers and route row handling.
 
-Only _coerce_affinity, _resolve_port, _safe_backup_path,
-_build_sync_backup, _conversation_stats, and _get_persona_name are
-tested here — they carry no Flask dependency and can be verified
-without standing up a real web server.
+The helpers carry no Flask dependency. Route regression tests invoke the view
+functions with rendering/download primitives patched, so they exercise the
+JSONL row handling without standing up a real web server.
 """
+from contextlib import contextmanager
 import gzip
 import json
 import os
@@ -524,6 +524,98 @@ class LevelRankArrowTests(unittest.TestCase):
         prev, curr = "friendly", "neutral"
         arrow = "&#8593;" if self._rank(curr) > self._rank(prev) else "&#8595;"
         self.assertEqual(arrow, "&#8595;")
+
+
+class BrokenTimestampRouteTests(unittest.TestCase):
+    """Regression: Infinity/huge timestamps must not escape the dashboard routes.
+
+    datetime.fromtimestamp() raises OverflowError for these values on Linux.
+    /conversation/search already caught it; /logs, /conversation, and
+    /conversation/download did not, turning one corrupt JSONL row into a 500.
+    """
+
+    def _write_log_with_broken_timestamps(self):
+        f = tempfile.NamedTemporaryFile(mode='w', suffix='.jsonl', delete=False, encoding='utf-8')
+        with f:
+            for timestamp, text in (
+                (float('inf'), 'infinity timestamp row'),
+                (1e100, 'huge timestamp row'),
+            ):
+                f.write(json.dumps({
+                    'event_type': 'user_comment',
+                    'timestamp': timestamp,
+                    'details': {'text': text},
+                }) + '\n')
+            f.write(json.dumps({
+                'event_type': 'user_comment',
+                'timestamp': 1_700_000_000,
+                'details': {'text': 'good message'},
+            }) + '\n')
+        return f.name
+
+    @contextmanager
+    def _patched_dashboard(self, log_path, send_file_stub=None):
+        import dashboard as dashboard_module
+        with patch.object(dashboard_module, 'event_log_path', log_path), \
+                patch.object(dashboard_module, 'get_lang', lambda: 'en'), \
+                patch.object(
+                    dashboard_module,
+                    'render_template_string',
+                    lambda *_args, **kwargs: kwargs['content'],
+                ), \
+                patch.object(
+                    dashboard_module,
+                    '_get_persona_name',
+                    lambda fallback='Avatar': fallback,
+                ):
+            if send_file_stub is None:
+                yield dashboard_module
+            else:
+                with patch.object(dashboard_module, 'send_file', send_file_stub):
+                    yield dashboard_module
+
+    def test_logs_route_drops_broken_timestamp_rows(self):
+        import dashboard as dashboard_module
+        path = self._write_log_with_broken_timestamps()
+        try:
+            with self._patched_dashboard(path):
+                page = dashboard_module.logs()
+        finally:
+            os.unlink(path)
+        self.assertIn('good message', page)
+        self.assertNotIn('infinity timestamp row', page)
+        self.assertNotIn('huge timestamp row', page)
+
+    def test_conversation_route_drops_broken_timestamp_rows(self):
+        import dashboard as dashboard_module
+        path = self._write_log_with_broken_timestamps()
+        try:
+            with self._patched_dashboard(path):
+                page = dashboard_module.conversation()
+        finally:
+            os.unlink(path)
+        self.assertIn('good message', page)
+        self.assertNotIn('infinity timestamp row', page)
+        self.assertNotIn('huge timestamp row', page)
+
+    def test_conversation_download_drops_broken_timestamp_rows(self):
+        import dashboard as dashboard_module
+        sent = {}
+
+        def fake_send_file(buf, *_args, **_kwargs):
+            sent['body'] = buf.getvalue().decode('utf-8')
+            return 'sent'
+
+        path = self._write_log_with_broken_timestamps()
+        try:
+            with self._patched_dashboard(path, send_file_stub=fake_send_file):
+                result = dashboard_module.conversation_download()
+        finally:
+            os.unlink(path)
+        self.assertEqual(result, 'sent')
+        self.assertIn('good message', sent['body'])
+        self.assertNotIn('infinity timestamp row', sent['body'])
+        self.assertNotIn('huge timestamp row', sent['body'])
 
 
 if __name__ == "__main__":

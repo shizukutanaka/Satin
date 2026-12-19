@@ -372,7 +372,7 @@ def logs(i18n):
                     ev = json.loads(line)
                     ts = datetime.fromtimestamp(ev['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
                     events.append({'ts': ts, 'type': ev['event_type'], 'details': ev['details']})
-                except (json.JSONDecodeError, KeyError, ValueError, TypeError):
+                except (json.JSONDecodeError, KeyError, ValueError, TypeError, OSError, OverflowError):
                     continue  # 壊れた/不完全な行はスキップしてページ全体を落とさない
     content = f'<h3>{i18n.t("event_log")}</h3><table border=1 cellpadding=4><tr>' \
         f'<th>{i18n.t("time")}</th><th>{i18n.t("type")}</th><th>{i18n.t("details")}</th></tr>'
@@ -485,7 +485,7 @@ def conversation(i18n):
             details = ev.get('details') or {}
             text = details.get('text', '') if isinstance(details, dict) else str(details)
             exchanges.append({'ts': ts, 'speaker': speaker, 'text': text})
-        except (KeyError, ValueError, TypeError, OSError):
+        except (KeyError, ValueError, TypeError, OSError, OverflowError):
             continue
     title = i18n.t('conversation', 'Chat History')
     content = f'<h3>{_html.escape(title)}</h3>'
@@ -534,7 +534,7 @@ def conversation_download(i18n):
             details = ev.get('details') or {}
             text = details.get('text', '') if isinstance(details, dict) else str(details)
             lines_out.append(f'[{ts}] {speaker}: {text}')
-        except (KeyError, ValueError, TypeError, OSError):
+        except (KeyError, ValueError, TypeError, OSError, OverflowError):
             continue
     text_content = '\n'.join(lines_out) + '\n'
     buf = io.BytesIO(text_content.encode('utf-8'))
