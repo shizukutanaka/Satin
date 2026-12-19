@@ -322,8 +322,9 @@ class WebIntegrator:
                     ip = ipaddress.ip_address(sockaddr[0])
                 except ValueError:
                     continue
-                if (ip.is_private or ip.is_loopback or ip.is_link_local
-                        or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+                if (not ip.is_global or ip.is_private or ip.is_loopback
+                        or ip.is_link_local or ip.is_reserved or ip.is_multicast
+                        or ip.is_unspecified):
                     return False
             return True
         except Exception:

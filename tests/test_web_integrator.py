@@ -473,6 +473,23 @@ class SsrfGuardTests(unittest.TestCase):
     def test_private_192_168_range_is_rejected(self):
         self.assertFalse(self.wi._is_safe_url("http://192.168.1.1/"))
 
+    def test_cgnat_100_64_range_is_rejected(self):
+        for address in ("100.64.0.0", "100.64.0.1", "100.127.255.255"):
+            with self.subTest(address=address):
+                self.assertFalse(self.wi._is_safe_url(f"http://{address}/"))
+
+    def test_benchmarking_198_18_range_is_rejected(self):
+        for address in ("198.18.0.1", "198.19.255.254"):
+            with self.subTest(address=address):
+                self.assertFalse(self.wi._is_safe_url(f"http://{address}/"))
+
+    def test_documentation_203_0_113_range_is_rejected(self):
+        self.assertFalse(self.wi._is_safe_url("http://203.0.113.1/"))
+
+    def test_multicast_is_rejected(self):
+        self.assertFalse(self.wi._is_safe_url("http://224.0.0.1/"))
+        self.assertFalse(self.wi._is_safe_url("http://[ff02::1]/"))
+
     def test_non_http_scheme_is_rejected(self):
         self.assertFalse(self.wi._is_safe_url("file:///etc/passwd"))
         self.assertFalse(self.wi._is_safe_url("ftp://8.8.8.8/"))
