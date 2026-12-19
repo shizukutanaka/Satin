@@ -246,6 +246,37 @@ class BackupPermissionTests(unittest.TestCase):
         self.assertEqual(mode & 0o077, 0,
                          f"backup must not be readable by group/other; mode={oct(mode)}")
 
+    def test_restore_preserves_owner_only_file_permissions(self):
+        """A 0600 source file must still be 0600 after backup/restore.
+
+        make_archive records POSIX mode bits in the zip entry, but the manual
+        restore loop recreated every file with process-default permissions.
+        On a shared machine that made restored mood/profile/log data readable
+        by group or other users even though both the source file and the backup
+        zip itself were owner-only.
+        """
+        import stat
+        target = _make_target(self._tmp, n=1)
+        private_dir = os.path.join(target, "private")
+        os.makedirs(private_dir)
+        os.chmod(private_dir, 0o700)
+        secret = os.path.join(private_dir, "mood.json")
+        with open(secret, "w") as f:
+            f.write('{"affinity": 50}')
+        os.chmod(secret, 0o600)
+
+        backup_path = self._mgr.create_backup(target)
+        restore_dir = os.path.join(self._tmp, "restored_mode")
+        self.assertTrue(self._mgr.restore_backup(backup_path, restore_dir))
+
+        restored_dir_mode = stat.S_IMODE(os.stat(os.path.join(restore_dir, "private")).st_mode)
+        self.assertEqual(restored_dir_mode & 0o777, 0o700,
+                         f"restored directory lost owner-only permissions; mode={oct(restored_dir_mode)}")
+        restored = os.path.join(restore_dir, "private", "mood.json")
+        mode = stat.S_IMODE(os.stat(restored).st_mode)
+        self.assertEqual(mode & 0o777, 0o600,
+                         f"restored file lost owner-only permissions; mode={oct(mode)}")
+
 
 class CreateBackupAtomicityTests(unittest.TestCase):
     """Regression: create_backup() had shutil.make_archive write directly to

@@ -144,6 +144,7 @@ class BackupManager:
         関わらず target_dir が部分的に変更されてしまう。
         """
         import os
+        import stat
         import tempfile
         staging_dir = None
         try:
@@ -156,18 +157,34 @@ class BackupManager:
 
             staging_dir = tempfile.mkdtemp(prefix=".restore_staging_", dir=str(self.backup_dir))
             staging_real = os.path.realpath(staging_dir)
+            dir_modes = {}
             with zipfile.ZipFile(backup_path, "r") as zf:
-                for entry in zf.namelist():
-                    if entry.endswith("/"):  # ディレクトリエントリは skip
-                        continue
+                for info in zf.infolist():
+                    entry = info.filename
                     dest_path = os.path.realpath(os.path.join(staging_real, entry))
                     if (dest_path != staging_real
                             and not dest_path.startswith(staging_real + os.sep)):
                         logger.warning(f"Zip Slip 検出、スキップ: {entry}")
                         continue
+                    if entry.endswith("/"):
+                        os.makedirs(dest_path, exist_ok=True)
+                        if os.name != "nt":
+                            unix_attrs = info.external_attr >> 16
+                            file_type = stat.S_IFMT(unix_attrs)
+                            mode = stat.S_IMODE(unix_attrs)
+                            rel = os.path.relpath(dest_path, staging_real)
+                            if mode and file_type in (0, stat.S_IFDIR) and rel != ".":
+                                dir_modes[rel] = mode
+                        continue
                     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-                    with zf.open(entry) as src, open(dest_path, "wb") as dst:
+                    with zf.open(info) as src, open(dest_path, "wb") as dst:
                         shutil.copyfileobj(src, dst)
+                    if os.name != "nt":
+                        unix_attrs = info.external_attr >> 16
+                        file_type = stat.S_IFMT(unix_attrs)
+                        mode = stat.S_IMODE(unix_attrs)
+                        if mode and file_type in (0, stat.S_IFREG):
+                            os.chmod(dest_path, mode)
 
             # 全件展開に成功した場合のみ target_dir へ反映する。
             target_real = os.path.realpath(target_path)
@@ -177,6 +194,13 @@ class BackupManager:
                 os.makedirs(dest_root, exist_ok=True)
                 for fname in files:
                     os.replace(os.path.join(root, fname), os.path.join(dest_root, fname))
+            if os.name != "nt":
+                for rel, mode in sorted(
+                    dir_modes.items(),
+                    key=lambda item: item[0].count(os.sep),
+                    reverse=True,
+                ):
+                    os.chmod(os.path.join(target_real, rel), mode)
 
             logger.info(f"バックアップを復元しました: {backup_file} -> {target_dir}")
             return True
