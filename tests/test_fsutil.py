@@ -84,7 +84,7 @@ class LoadJsonlDictsTests(unittest.TestCase):
         path = os.path.join(self._tmp, "invalid-encoding.jsonl")
         with open(path, "wb") as f:
             f.write(b'{"a": 1}\n')
-            f.write(b'{"bad": \xff}\n')
+            f.write(b'{"bad": "\xff"}\n')
             f.write(b'{"b": 2}\n')
         self.assertEqual(load_jsonl_dicts(path), [{"a": 1}, {"b": 2}])
 
