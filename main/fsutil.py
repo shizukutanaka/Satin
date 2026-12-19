@@ -22,6 +22,7 @@ def iter_jsonl_dicts(path: str, *, encoding: str = "utf-8") -> Iterator[Dict]:
     次の行はスキップする（例外を投げない）:
       - 空行 / 空白のみの行
       - JSON 構文エラー行（クラッシュで途中まで書かれた等）
+      - 指定 encoding で decode できない不正なバイト列を含む行
       - dict 以外の JSON 値（``null`` / 配列 / 数値 / 文字列）
 
     特に ``json.loads("null")`` は例外を出さず ``None`` を返すため、後段で
@@ -33,8 +34,12 @@ def iter_jsonl_dicts(path: str, *, encoding: str = "utf-8") -> Iterator[Dict]:
     if not os.path.exists(path):
         return
     try:
-        with open(path, encoding=encoding) as f:
-            for line in f:
+        with open(path, "rb") as f:
+            for raw_line in f:
+                try:
+                    line = raw_line.decode(encoding)
+                except UnicodeDecodeError:
+                    continue
                 if not line.strip():
                     continue
                 try:

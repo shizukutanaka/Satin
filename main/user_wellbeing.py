@@ -54,8 +54,12 @@ except Exception:  # pragma: no cover - defensive fallback
             return []
         out: List[Dict] = []
         try:
-            with open(path, encoding=encoding) as f:
-                for line in f:
+            with open(path, "rb") as f:
+                for raw_line in f:
+                    try:
+                        line = raw_line.decode(encoding)
+                    except UnicodeDecodeError:
+                        continue
                     if not line.strip():
                         continue
                     try:

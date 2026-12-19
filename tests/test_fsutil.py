@@ -80,6 +80,14 @@ class LoadJsonlDictsTests(unittest.TestCase):
         path = self._write(['{"a": 1}\n', "not json {\n", '{"b": 2}\n'])
         self.assertEqual(len(load_jsonl_dicts(path)), 2)
 
+    def test_skips_line_with_invalid_utf8_bytes(self):
+        path = os.path.join(self._tmp, "invalid-encoding.jsonl")
+        with open(path, "wb") as f:
+            f.write(b'{"a": 1}\n')
+            f.write(b'{"bad": \xff}\n')
+            f.write(b'{"b": 2}\n')
+        self.assertEqual(load_jsonl_dicts(path), [{"a": 1}, {"b": 2}])
+
     def test_skips_null_line(self):
         # json.loads("null") -> None (no exception); must be skipped, not appended.
         path = self._write(['{"a": 1}\n', "null\n", '{"b": 2}\n'])
