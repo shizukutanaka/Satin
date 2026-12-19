@@ -26,7 +26,7 @@
 1. **1 機能 = 1 コミット**。
 2. **revert-verify**: テストを追加したら、修正コードを `git stash` して「修正が無いと
    新テストが落ちる」ことを必ず確認してから戻す。落ちないテストは無意味。
-3. コミット前に **`python -m pytest tests/ -q` が full green**（現状 **3,141 passed**）
+3. コミット前に **`python -m pytest tests/ -q` が full green**（現状 **3,156 passed**）
    かつ **`ruff check main/ tests/` が clean**。
 4. **実データ汚染禁止**: `tests/conftest.py` の autouse 隔離（会話ログ・ユーザー
    プロフィール）を壊さない。テスト実行後に `config/user_profile.json` /

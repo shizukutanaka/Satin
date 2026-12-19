@@ -3,6 +3,8 @@ import sys
 import json
 import html as _html
 from datetime import datetime
+
+from fsutil import iter_jsonl_dicts
 try:
     from PyQt5.QtWidgets import QApplication, QMainWindow, QListWidget, QLabel, QVBoxLayout, QWidget, QFileDialog
     from PyQt5.QtCore import Qt
@@ -49,16 +51,10 @@ class EventTimelineViewer(QMainWindow if QMainWindow is not None else object):
         self.events.clear()
         self.list_widget.clear()
         try:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    if not line.strip():
-                        continue
-                    try:
-                        ev = json.loads(line)
-                        if isinstance(ev, dict):
-                            self.events.append(ev)
-                    except json.JSONDecodeError:
-                        continue
+            if not os.path.exists(path):
+                raise FileNotFoundError(path)
+            for ev in iter_jsonl_dicts(path):
+                self.events.append(ev)
             for ev in self.events:
                 ts = datetime.fromtimestamp(ev.get("timestamp") or 0).strftime("%m-%d %H:%M:%S")
                 etype = ev.get("event_type", "")

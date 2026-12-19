@@ -1,9 +1,10 @@
 import html as _html
 import math
 import os
-import json
 from datetime import datetime
 from functools import wraps
+
+from fsutil import iter_jsonl_dicts
 
 try:
     from mood import (
@@ -365,15 +366,12 @@ def logs(i18n):
     switcher = LANG_SWITCHER_HTML.format(en='selected' if lang=='en' else '', ja='selected' if lang=='ja' else '')
     events = []
     if os.path.exists(event_log_path):
-        with open(event_log_path, encoding='utf-8') as f:
-            for line in f:
-                if not line.strip(): continue
-                try:
-                    ev = json.loads(line)
-                    ts = datetime.fromtimestamp(ev['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
-                    events.append({'ts': ts, 'type': ev['event_type'], 'details': ev['details']})
-                except (json.JSONDecodeError, KeyError, ValueError, TypeError, OSError, OverflowError):
-                    continue  # 壊れた/不完全な行はスキップしてページ全体を落とさない
+        for ev in iter_jsonl_dicts(event_log_path):
+            try:
+                ts = datetime.fromtimestamp(ev['timestamp']).strftime('%Y-%m-%d %H:%M:%S')
+                events.append({'ts': ts, 'type': ev['event_type'], 'details': ev['details']})
+            except (KeyError, ValueError, TypeError, OSError, OverflowError):
+                continue  # 壊れた/不完全な行はスキップしてページ全体を落とさない
     content = f'<h3>{i18n.t("event_log")}</h3><table border=1 cellpadding=4><tr>' \
         f'<th>{i18n.t("time")}</th><th>{i18n.t("type")}</th><th>{i18n.t("details")}</th></tr>'
     for e in events[-100:]:

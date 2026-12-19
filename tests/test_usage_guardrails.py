@@ -161,6 +161,17 @@ class ConcernDetectionTests(_LogBase):
         s = ug.usage_summary(event_log_path=self._log, now=self._now)
         self.assertEqual(s["concern"], "none")
 
+    def test_undecodable_line_is_skipped_and_other_rows_are_read(self):
+        ts_before = self._at_hour(15)
+        ts_after = ts_before + 60
+        with open(self._log, "wb") as f:
+            f.write((json.dumps(self._user_event(ts_before, "before")) + "\n").encode("utf-8"))
+            f.write(b'{"event_type":"user_comment","timestamp":2,"details":{"text":"\xff"}}\n')
+            f.write((json.dumps(self._user_event(ts_after, "after")) + "\n").encode("utf-8"))
+        s = ug.usage_summary(event_log_path=self._log, now=self._now)
+        self.assertEqual(s["busiest_day_events"], 2)
+        self.assertEqual(s["concern"], "none")
+
 
 class ArchiveTests(_LogBase):
     """Rotated .gz archives must be included (mirrors the user_wellbeing fix)."""

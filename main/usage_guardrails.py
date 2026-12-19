@@ -24,11 +24,12 @@
 """
 from __future__ import annotations
 
-import os
 import random
 import threading
 import time
 from typing import Dict, List, Optional
+
+from fsutil import load_jsonl_dicts as _load_jsonl_dicts
 
 logger_name = __name__
 
@@ -52,21 +53,7 @@ def _load_jsonl_with_archives(path: str) -> List[Dict]:
     """
     import json
 
-    entries: List[Dict] = []
-    if os.path.exists(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    if not line.strip():
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(obj, dict):
-                        entries.append(obj)
-        except OSError:  # pragma: no cover - defensive
-            pass
+    entries: List[Dict] = _load_jsonl_dicts(path)
     for gz_path in _find_archives(path):
         try:
             import gzip

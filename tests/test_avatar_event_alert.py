@@ -125,6 +125,28 @@ class MonitorLogDeduplicationTest(unittest.TestCase):
 
         self.assertEqual(len(alerts), 1)
 
+    def test_undecodable_line_is_skipped_and_valid_error_rows_still_alert(self):
+        with open(self._logfile, "wb") as f:
+            f.write(b'{"timestamp":1.0,"event_type":"error","details":{"text":"before"}}\n')
+            f.write(b'{"timestamp":2.0,"event_type":"error","details":{"text":"\xff"}}\n')
+            f.write(b'{"timestamp":3.0,"event_type":"error","details":{"text":"after"}}\n')
+        alerts = []
+
+        def fake_alert(url, msg):
+            alerts.append(msg)
+
+        with patch.object(avatar_event_alert, "send_slack_alert", fake_alert):
+            with patch("avatar_event_alert.time") as mock_time:
+                mock_time.sleep.side_effect = KeyboardInterrupt
+                try:
+                    avatar_event_alert.monitor_log(self._logfile, "http://hook", poll_interval=0)
+                except (KeyboardInterrupt, SystemExit):
+                    pass
+
+        self.assertEqual(len(alerts), 2)
+        self.assertIn("before", alerts[0])
+        self.assertIn("after", alerts[1])
+
 
 class MissingKeysRobustnessTest(unittest.TestCase):
     """Regression: bracket access on ev['event_type'] etc. raised KeyError for incomplete events."""

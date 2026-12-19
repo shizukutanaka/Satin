@@ -586,6 +586,22 @@ class BrokenTimestampRouteTests(unittest.TestCase):
         self.assertNotIn('infinity timestamp row', page)
         self.assertNotIn('huge timestamp row', page)
 
+    def test_logs_route_skips_undecodable_line_and_reads_other_rows(self):
+        import dashboard as dashboard_module
+        f = tempfile.NamedTemporaryFile(mode='wb', suffix='.jsonl', delete=False)
+        path = f.name
+        with f:
+            f.write(b'{"event_type":"user_comment","timestamp":1700000000,"details":{"text":"before"}}\n')
+            f.write(b'{"event_type":"user_comment","timestamp":1700000001,"details":{"text":"\xff"}}\n')
+            f.write(b'{"event_type":"user_comment","timestamp":1700000002,"details":{"text":"after"}}\n')
+        try:
+            with self._patched_dashboard(path):
+                page = dashboard_module.logs()
+        finally:
+            os.unlink(path)
+        self.assertIn('before', page)
+        self.assertIn('after', page)
+
     def test_conversation_route_drops_broken_timestamp_rows(self):
         import dashboard as dashboard_module
         path = self._write_log_with_broken_timestamps()

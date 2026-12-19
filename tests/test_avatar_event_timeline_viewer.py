@@ -115,6 +115,17 @@ class LoadLogfileTests(unittest.TestCase):
         self.assertEqual(len(v.events), 2)
         self.assertEqual(len(v.list_widget._items), 2)
 
+    def test_undecodable_line_is_skipped_and_other_rows_are_displayed(self):
+        with open(self._logfile, "wb") as f:
+            f.write(b'{"timestamp":1,"event_type":"before","details":{}}\n')
+            f.write(b'{"timestamp":2,"event_type":"bad","details":{"text":"\xff"}}\n')
+            f.write(b'{"timestamp":3,"event_type":"after","details":{}}\n')
+        v = _fake_viewer(self._logfile)
+        v.load_logfile(self._logfile)
+        self.assertEqual([ev["event_type"] for ev in v.events], ["before", "after"])
+        self.assertEqual(len(v.list_widget._items), 2)
+        self.assertEqual(v.detail_label.text(), "")
+
 
 class ShowDetailTests(unittest.TestCase):
     def _viewer_with_events(self, events):

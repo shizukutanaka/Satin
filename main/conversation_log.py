@@ -23,6 +23,7 @@ import threading
 from typing import Dict, Generator, List, Optional
 
 from avatar_event_logger import AvatarEventLogger
+from fsutil import iter_jsonl_dicts
 
 logger = logging.getLogger(__name__)
 
@@ -231,16 +232,9 @@ class ConversationLog:
         _conv_types = USER_EVENT_TYPES | AVATAR_EVENT_TYPES
         if os.path.exists(self.logfile):
             try:
-                with open(self.logfile, encoding="utf-8") as f:
-                    for line in f:
-                        if not line.strip():
-                            continue
-                        try:
-                            ev = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if isinstance(ev, dict) and ev.get("event_type") in _conv_types:
-                            live_entries.append(ev)
+                for ev in iter_jsonl_dicts(self.logfile):
+                    if ev.get("event_type") in _conv_types:
+                        live_entries.append(ev)
             except Exception as e:  # pragma: no cover - defensive
                 logger.warning("会話ログの読み出しに失敗しました: %s", e)
         # ライブファイルで n 件揃う場合はアーカイブ走査は不要
@@ -315,6 +309,14 @@ class ConversationLog:
         conv_types = USER_EVENT_TYPES | AVATAR_EVENT_TYPES
         entries: List[Dict] = []
 
+        def _collect_event(ev: Dict) -> None:
+            if ev.get("event_type") not in conv_types:
+                return
+            text = ((ev.get("details") or {}).get("text") or "")
+            # NFC 正規化で NFC/NFD 混在入力でも一致（日本語の濁点合字対応）
+            if not q_lower or q_lower in unicodedata.normalize("NFC", str(text).lower()):
+                entries.append(ev)
+
         def _collect_line(line: str) -> None:
             if not line.strip():
                 return
@@ -322,12 +324,8 @@ class ConversationLog:
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 return
-            if not isinstance(ev, dict) or ev.get("event_type") not in conv_types:
-                return
-            text = ((ev.get("details") or {}).get("text") or "")
-            # NFC 正規化で NFC/NFD 混在入力でも一致（日本語の濁点合字対応）
-            if not q_lower or q_lower in unicodedata.normalize("NFC", str(text).lower()):
-                entries.append(ev)
+            if isinstance(ev, dict):
+                _collect_event(ev)
 
         # アーカイブを古い順に検索（ローテーション後も履歴が途切れない）
         if include_archives:
@@ -338,9 +336,8 @@ class ConversationLog:
         # 現行ログファイル
         if os.path.exists(self.logfile):
             try:
-                with open(self.logfile, encoding="utf-8") as f:
-                    for line in f:
-                        _collect_line(line)
+                for ev in iter_jsonl_dicts(self.logfile):
+                    _collect_event(ev)
             except Exception as e:  # pragma: no cover - defensive
                 logger.warning("会話ログの検索に失敗しました: %s", e)
 
@@ -369,6 +366,10 @@ class ConversationLog:
         conv_types = USER_EVENT_TYPES | AVATAR_EVENT_TYPES
         events: List[Dict] = []
 
+        def _collect_event(ev: Dict) -> None:
+            if ev.get("event_type") in conv_types:
+                events.append(ev)
+
         def _collect_line(line: str) -> None:
             if not line.strip():
                 return
@@ -376,9 +377,8 @@ class ConversationLog:
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 return
-            if not isinstance(ev, dict) or ev.get("event_type") not in conv_types:
-                return
-            events.append(ev)
+            if isinstance(ev, dict):
+                _collect_event(ev)
 
         if include_archives:
             for gz_path in _find_archives(self.logfile):
@@ -386,9 +386,8 @@ class ConversationLog:
                     _collect_line(line)
         if os.path.exists(self.logfile):
             try:
-                with open(self.logfile, encoding="utf-8") as f:
-                    for line in f:
-                        _collect_line(line)
+                for ev in iter_jsonl_dicts(self.logfile):
+                    _collect_event(ev)
             except Exception as e:  # pragma: no cover - defensive
                 logger.warning("会話ログの関連度検索に失敗しました: %s", e)
 

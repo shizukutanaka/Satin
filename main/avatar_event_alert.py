@@ -1,7 +1,10 @@
 import time
 import json
 import argparse
+import os
 from datetime import datetime
+
+from fsutil import iter_jsonl_dicts
 
 try:
     import requests
@@ -24,23 +27,19 @@ def monitor_log(logfile, webhook_url, poll_interval=5):
     seen = set()
     while True:
         try:
-            with open(logfile, encoding="utf-8") as f:
-                for line in f:
-                    if not line.strip():
-                        continue
-                    ev = json.loads(line)
-                    if not isinstance(ev, dict):
-                        continue
-                    key = (ev.get('timestamp'), ev.get('event_type'))
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    # 異常イベント検知例
-                    if ev.get('event_type') in ('error', 'tts_fail', 'disconnect'):
-                        ts = datetime.fromtimestamp(ev.get('timestamp') or 0).strftime('%Y-%m-%d %H:%M:%S')
-                        msg = (f"[Satin異常検知] {ts} {ev.get('event_type','')}\n"
-                               f"詳細: {json.dumps(ev.get('details', {}), ensure_ascii=False)}")
-                        send_slack_alert(webhook_url, msg)
+            if not os.path.exists(logfile):
+                raise FileNotFoundError(logfile)
+            for ev in iter_jsonl_dicts(logfile):
+                key = (ev.get('timestamp'), ev.get('event_type'))
+                if key in seen:
+                    continue
+                seen.add(key)
+                # 異常イベント検知例
+                if ev.get('event_type') in ('error', 'tts_fail', 'disconnect'):
+                    ts = datetime.fromtimestamp(ev.get('timestamp') or 0).strftime('%Y-%m-%d %H:%M:%S')
+                    msg = (f"[Satin異常検知] {ts} {ev.get('event_type','')}\n"
+                           f"詳細: {json.dumps(ev.get('details', {}), ensure_ascii=False)}")
+                    send_slack_alert(webhook_url, msg)
         except Exception as e:
             print(f"監視エラー: {e}")
         time.sleep(poll_interval)

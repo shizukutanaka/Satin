@@ -240,6 +240,44 @@ class RecentTests(_TmpLogBase):
         self.assertIn("null ts", texts[0])
 
 
+class InvalidByteLiveReadTests(_TmpLogBase):
+    """A single undecodable byte sequence must not blank the live JSONL history."""
+
+    def _write_undecodable_line_between_valid_rows(self):
+        def row(ts, text):
+            return (json.dumps({
+                "timestamp": ts,
+                "event_type": EVENT_USER_COMMENT,
+                "details": {"text": text},
+            }) + "\n").encode("utf-8")
+
+        with open(self.logfile, "wb") as f:
+            f.write(row(1, "before memory"))
+            f.write(b'{"timestamp":2,"event_type":"user_comment","details":{"text":"\xff"}}\n')
+            f.write(row(3, "after memory"))
+
+    def test_recent_reads_valid_rows_around_undecodable_line(self):
+        self._write_undecodable_line_between_valid_rows()
+        texts = [ev["details"]["text"] for ev in self.log.recent(10)]
+        self.assertEqual(texts, ["before memory", "after memory"])
+
+    def test_search_reads_valid_rows_around_undecodable_line(self):
+        self._write_undecodable_line_between_valid_rows()
+        results = self.log.search("memory", include_archives=False)
+        self.assertEqual(
+            [ev["details"]["text"] for ev in results],
+            ["before memory", "after memory"],
+        )
+
+    def test_search_relevant_reads_valid_rows_around_undecodable_line(self):
+        self._write_undecodable_line_between_valid_rows()
+        results = self.log.search_relevant("memory", include_archives=False)
+        self.assertEqual(
+            sorted(ev["details"]["text"] for ev in results),
+            ["after memory", "before memory"],
+        )
+
+
 class ToCsvTests(_TmpLogBase):
     """ConversationLog.to_csv() produces valid CSV output."""
 
