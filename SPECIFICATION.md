@@ -94,7 +94,7 @@ satin_launcher.py
 ```
 
 規模: `main/` 配下 **83 モジュール**、`tests/` 配下 **94 テストファイル**
-（**3156 tests passing / 1 skipped**）。
+（**3158 tests passing / 1 skipped**）。
 
 ---
 
@@ -204,7 +204,7 @@ satin_launcher.py
    GUI と同じ人格・応答・ロギングを CLI から利用でき、ユニットテスト可能
    （入出力関数を注入可能）。
 3. **手厚いテスト**
-   3156 件のテストが通過。境界値・null・スレッド耐性まで回帰テスト済み。
+   3158 件のテストが通過。境界値・null・スレッド耐性まで回帰テスト済み。
 4. **プライバシー設計**
    個人データのローカル保存・`data purge` による完全消去・Web の `no-store`。
 5. **原子的書き込みの徹底**
@@ -422,7 +422,7 @@ satin_launcher.py
 
 ```bash
 cd /home/user/Satin
-python -m pytest tests/ -q          # 全回帰 (現在 3156 passed)
+python -m pytest tests/ -q          # 全回帰 (現在 3158 passed)
 python satin_launcher.py --validate # 設定検証
 python main/dashboard.py            # http://127.0.0.1:5003
 python satin_launcher.py --dashboard  # 同一ポートで起動すること (I1)

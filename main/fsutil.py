@@ -7,10 +7,12 @@
 """
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 import os
 import tempfile
+import zlib
 from typing import Dict, Iterator, List
 
 logger = logging.getLogger(__name__)
@@ -59,6 +61,30 @@ def load_jsonl_dicts(path: str, *, encoding: str = "utf-8") -> List[Dict]:
     末尾 n 件だけ欲しい場合は ``load_jsonl_dicts(path)[-n:]`` とする。
     """
     return list(iter_jsonl_dicts(path, encoding=encoding))
+
+
+def iter_gz_lines(path: str, *, encoding: str = "utf-8") -> Iterator[str]:
+    """gzip ファイルを1行ずつ読み、decode できた行のみを yield する。
+
+    gzip から伸張したバイト列を行単位で decode する。``errors="replace"``
+    は使わず、指定 encoding で decode できない行は ``iter_jsonl_dicts`` と
+    同じく丸ごとスキップする。壊れた gzip・読み込みエラー・存在しない
+    ファイルの場合は残りを読まずに終了する。
+    """
+    if not os.path.exists(path):
+        return
+    try:
+        with gzip.open(path, "rb") as f:
+            for raw_line in f:
+                try:
+                    yield raw_line.decode(encoding)
+                except UnicodeDecodeError as e:
+                    logger.debug(
+                        "gzip アーカイブの decode できない行をスキップしました (%s): %s",
+                        path, e,
+                    )
+    except (OSError, EOFError, zlib.error) as e:  # pragma: no cover - OS/format error
+        logger.debug("gzip アーカイブの読み込みをスキップしました (%s): %s", path, e)
 
 
 def atomic_write_text(

@@ -191,6 +191,30 @@ class ArchiveTests(_LogBase):
         s = ug.usage_summary(event_log_path=self._log, now=self._now)
         self.assertEqual(s["concern"], "late_night")
 
+    def test_undecodable_archive_line_is_skipped_and_valid_rows_are_counted(self):
+        open(self._log, "w").close()
+        gz_name = os.path.basename(self._log) + ".20260101_000000.gz"
+        gz_path = os.path.join(self._tmp, gz_name)
+
+        def row(ts, text):
+            return (json.dumps(self._user_event(ts, text)) + "\n").encode("utf-8")
+
+        ts = self._at_hour(15)
+        with gzip.open(gz_path, "wb") as fh:
+            fh.write(row(ts, "before"))
+            fh.write(
+                b'{"event_type":"user_comment","timestamp":' + str(ts + 60).encode("ascii") +
+                b',"details":{"text":"corrupt \xff byte"}}\n'
+            )
+            fh.write(row(ts + 120, "after"))
+
+        s = ug.usage_summary(event_log_path=self._log, now=self._now)
+        self.assertEqual(s["busiest_day_events"], 2)
+        entries = ug._load_jsonl_with_archives(self._log)
+        texts = [ev.get("details", {}).get("text", "") for ev in entries]
+        self.assertEqual(texts, ["before", "after"])
+        self.assertNotIn("\ufffd", "".join(texts))
+
 
 class NudgeMessageTests(_LogBase):
     def test_none_concern_returns_empty(self):

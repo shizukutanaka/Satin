@@ -29,6 +29,7 @@ import threading
 import time
 from typing import Dict, List, Optional
 
+from fsutil import iter_gz_lines
 from fsutil import load_jsonl_dicts as _load_jsonl_dicts
 
 logger_name = __name__
@@ -56,17 +57,15 @@ def _load_jsonl_with_archives(path: str) -> List[Dict]:
     entries: List[Dict] = _load_jsonl_dicts(path)
     for gz_path in _find_archives(path):
         try:
-            import gzip
-            with gzip.open(gz_path, "rt", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if not line.strip():
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(obj, dict):
-                        entries.append(obj)
+            for line in iter_gz_lines(gz_path):
+                if not line.strip():
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    entries.append(obj)
         except Exception:  # pragma: no cover - defensive
             continue
     return entries

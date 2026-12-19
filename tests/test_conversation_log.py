@@ -630,6 +630,37 @@ class ArchiveSearchTests(unittest.TestCase):
         results = log.search("live event")
         self.assertEqual(len(results), 1)
 
+    def test_undecodable_archive_line_is_skipped_and_valid_rows_survive(self):
+        def row(ts, text):
+            return (json.dumps({
+                "timestamp": ts,
+                "event_type": EVENT_USER_COMMENT,
+                "details": {"text": text},
+            }) + "\n").encode("utf-8")
+
+        gz_path = os.path.join(
+            self._tmp, os.path.basename(self.logfile) + ".20260101_000000.gz"
+        )
+        with self._gzip.open(gz_path, "wb") as fh:
+            fh.write(row(1.0, "before memory"))
+            fh.write(
+                b'{"timestamp":2.0,"event_type":"user_comment",'
+                b'"details":{"text":"corrupt \xff memory"}}\n'
+            )
+            fh.write(row(3.0, "after memory"))
+        open(self.logfile, "w").close()
+
+        log = ConversationLog(self.logfile)
+        self.assertEqual(
+            [ev["details"]["text"] for ev in log.search("memory")],
+            ["before memory", "after memory"],
+        )
+        self.assertEqual(
+            [ev["details"]["text"] for ev in log.recent(10)],
+            ["before memory", "after memory"],
+        )
+        self.assertNotIn("\ufffd", log.to_csv(include_archives=True))
+
     def test_find_archives_returns_empty_for_no_gz(self):
         from conversation_log import _find_archives
         open(self.logfile, "w").close()

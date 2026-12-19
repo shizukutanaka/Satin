@@ -15,15 +15,14 @@
 """
 from __future__ import annotations
 
-import gzip
 import json
 import logging
 import os
 import threading
-from typing import Dict, Generator, List, Optional
+from typing import Dict, List, Optional
 
 from avatar_event_logger import AvatarEventLogger
-from fsutil import iter_jsonl_dicts
+from fsutil import iter_gz_lines, iter_jsonl_dicts
 
 logger = logging.getLogger(__name__)
 
@@ -170,16 +169,6 @@ def _find_archives(logfile: str) -> List[str]:
         return []
 
 
-def _iter_gz_lines(gz_path: str) -> Generator[str, None, None]:
-    """gzip アーカイブの各行を文字列として yield する。読み込みエラーは握りつぶす。"""
-    try:
-        with gzip.open(gz_path, "rt", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                yield line
-    except Exception as e:  # pragma: no cover - OS/format error
-        logger.debug("アーカイブの読み込みをスキップします (%s): %s", gz_path, e)
-
-
 class ConversationLog:
     """ユーザーとアバターの会話を JSONL イベントログへ記録・読み出しするクラス。"""
 
@@ -248,7 +237,7 @@ class ConversationLog:
         total_archive = 0
         for gz_path in reversed(_find_archives(self.logfile)):
             block: List[Dict] = []
-            for line in _iter_gz_lines(gz_path):
+            for line in iter_gz_lines(gz_path):
                 if not line.strip():
                     continue
                 try:
@@ -330,7 +319,7 @@ class ConversationLog:
         # アーカイブを古い順に検索（ローテーション後も履歴が途切れない）
         if include_archives:
             for gz_path in _find_archives(self.logfile):
-                for line in _iter_gz_lines(gz_path):
+                for line in iter_gz_lines(gz_path):
                     _collect_line(line)
 
         # 現行ログファイル
@@ -382,7 +371,7 @@ class ConversationLog:
 
         if include_archives:
             for gz_path in _find_archives(self.logfile):
-                for line in _iter_gz_lines(gz_path):
+                for line in iter_gz_lines(gz_path):
                     _collect_line(line)
         if os.path.exists(self.logfile):
             try:
