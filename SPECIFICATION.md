@@ -422,7 +422,7 @@ satin_launcher.py
 
 ```bash
 cd /home/user/Satin
-python -m pytest tests/ -q          # 全回帰 (現在 2055 passed)
+python -m pytest tests/ -q          # 全回帰 (現在 3141 passed)
 python satin_launcher.py --validate # 設定検証
 python main/dashboard.py            # http://127.0.0.1:5003
 python satin_launcher.py --dashboard  # 同一ポートで起動すること (I1)

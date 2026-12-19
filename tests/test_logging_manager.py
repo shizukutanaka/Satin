@@ -20,11 +20,16 @@ import logging_manager as lm  # noqa: E402
 
 
 class _FakeConfig:
-    def __init__(self, base):
+    def __init__(self, base, settings=None):
         self.config_path = os.path.join(base, "config.json")
+        self.settings = (
+            {"log_level": "info", "max_bytes": 1024, "backup_count": 2}
+            if settings is None
+            else settings
+        )
 
     def get_plugin_config(self, name):
-        return {"log_level": "info", "max_bytes": 1024, "backup_count": 2}
+        return self.settings
 
 
 class LoggingManagerImportTests(unittest.TestCase):
@@ -94,6 +99,47 @@ class LoggingManagerStopTests(unittest.TestCase):
         finally:
             lm.get_config_manager = original
         mgr.stop()  # must not raise AttributeError
+
+
+class NumericSettingsFiniteGuardTests(unittest.TestCase):
+    """Regression: non-finite numeric settings fall back to their defaults."""
+
+    def _make_mgr(self, overrides):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        settings = {"log_level": "info", "max_bytes": 1024, "backup_count": 2}
+        settings.update(overrides)
+
+        original = lm.get_config_manager
+        root = logging.getLogger()
+        before = list(root.handlers)
+        lm.get_config_manager = lambda: _FakeConfig(tmp.name, settings)
+        try:
+            return lm.LoggingManager()
+        finally:
+            lm.get_config_manager = original
+            for h in list(root.handlers):
+                if h not in before:
+                    root.removeHandler(h)
+
+    def test_non_finite_numeric_settings_fall_back_to_defaults(self):
+        cases = (("max_bytes", 10485760), ("backup_count", 10))
+        for key, default in cases:
+            for bad in (float("inf"), float("-inf"), float("nan")):
+                with self.subTest(key=key, value=bad):
+                    mgr = self._make_mgr({key: bad})
+                    try:
+                        self.assertEqual(getattr(mgr, key), default)
+                    finally:
+                        mgr.stop()
+
+    def test_finite_numeric_settings_keep_legacy_conversion(self):
+        mgr = self._make_mgr({"max_bytes": 2048.9, "backup_count": "3"})
+        try:
+            self.assertEqual(mgr.max_bytes, 2048)
+            self.assertEqual(mgr.backup_count, 3)
+        finally:
+            mgr.stop()
 
 
 class _FullConfig:

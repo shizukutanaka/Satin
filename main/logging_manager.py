@@ -11,6 +11,7 @@
 import logging
 import logging.handlers
 import gzip
+import math
 import shutil
 import threading
 from datetime import datetime
@@ -19,6 +20,21 @@ from pathlib import Path
 from config_manager import get_config_manager
 
 logger = logging.getLogger(__name__)
+
+
+def _is_nonfinite_number(value) -> bool:
+    try:
+        return not math.isfinite(value)
+    except (TypeError, OverflowError):
+        return False
+
+
+def _finite_int_or_default(value, default: int) -> int:
+    """非有限な数値を既定値へフォールバックして int 化する。"""
+    if _is_nonfinite_number(value):
+        return default
+    return int(value)
+
 
 class LoggingManager:
     """ログ管理クラス"""
@@ -52,8 +68,10 @@ class LoggingManager:
             }
             
             self.current_level = self.settings.get("log_level") or "info"
-            self.max_bytes = int(self.settings.get("max_bytes") or 10485760)  # 10MB
-            self.backup_count = int(self.settings.get("backup_count") or 10)
+            max_bytes = self.settings.get("max_bytes") or 10485760
+            backup_count = self.settings.get("backup_count") or 10
+            self.max_bytes = _finite_int_or_default(max_bytes, 10485760)  # 10MB
+            self.backup_count = _finite_int_or_default(backup_count, 10)
             
             # ログフォーマッターの設定
             formatter = logging.Formatter(
