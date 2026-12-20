@@ -21,6 +21,8 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
+from fsutil import iter_gz_lines, iter_jsonl_dicts
+
 logger = logging.getLogger(__name__)
 
 # ユーザー/アバター発話の分類は conversation_log を唯一の真実の源とする
@@ -83,23 +85,16 @@ def _load_jsonl(path: str, include_archives: bool = False) -> List[Dict]:
 
     if include_archives:
         try:
-            import gzip
             from conversation_log import _find_archives
             for gz_path in _find_archives(path):
-                try:
-                    with gzip.open(gz_path, "rt", encoding="utf-8", errors="replace") as fh:
-                        for line in fh:
-                            _collect(line)
-                except Exception as e:
-                    logger.debug("アーカイブ読み込みをスキップ (%s): %s", gz_path, e)
+                for line in iter_gz_lines(gz_path):
+                    _collect(line)
         except Exception as e:
             logger.debug("アーカイブ検索に失敗: %s", e)
 
     if os.path.exists(path):
         try:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    _collect(line)
+            entries.extend(iter_jsonl_dicts(path))
         except Exception as e:
             logger.warning("Failed to load %s: %s", path, e)
     return entries

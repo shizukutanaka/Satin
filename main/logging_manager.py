@@ -22,6 +22,19 @@ from config_manager import get_config_manager
 logger = logging.getLogger(__name__)
 
 
+def _iter_log_lines(path):
+    if str(path).endswith(".gz"):
+        from fsutil import iter_gz_lines
+        yield from iter_gz_lines(path)
+        return
+    with open(path, "rb") as f:
+        for raw_line in f:
+            try:
+                yield raw_line.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+
+
 def _is_nonfinite_number(value) -> bool:
     try:
         return not math.isfinite(value)
@@ -172,13 +185,7 @@ class LoggingManager:
             # ログファイルの検索
             for file in sorted(self.log_dir.glob("*.log*")):
                 try:
-                    # 圧縮ファイルの場合は解凍して検索
-                    if file.suffix.endswith(".gz"):
-                        with gzip.open(file, 'rt', encoding='utf-8') as f:
-                            self._search_file(f, keyword, start_dt, end_dt, results)
-                    else:
-                        with open(file, 'rt', encoding='utf-8') as f:
-                            self._search_file(f, keyword, start_dt, end_dt, results)
+                    self._search_file(_iter_log_lines(file), keyword, start_dt, end_dt, results)
                 except Exception as e:
                     # ログ機構自身の不調をデバッグ可能にするため exc_info を残す。
                     logger.error(f"ログファイルの検索中にエラーが発生しました: {e}", exc_info=True)
@@ -245,13 +252,10 @@ class LoggingManager:
             # ログファイルの分析
             for file in sorted(self.log_dir.glob("*.log*")):
                 try:
-                    # 圧縮ファイルの場合は解凍して分析
-                    if file.suffix.endswith(".gz"):
-                        with gzip.open(file, 'rt', encoding='utf-8') as f:
-                            self._analyze_file(f, start_dt, end_dt, analysis, error_counts, performance_counts)
-                    else:
-                        with open(file, 'rt', encoding='utf-8') as f:
-                            self._analyze_file(f, start_dt, end_dt, analysis, error_counts, performance_counts)
+                    self._analyze_file(
+                        _iter_log_lines(file), start_dt, end_dt, analysis,
+                        error_counts, performance_counts,
+                    )
                 except Exception as e:
                     # ログ機構自身の不調をデバッグ可能にするため exc_info を残す。
                     logger.error(f"ログファイルの分析中にエラーが発生しました: {e}", exc_info=True)

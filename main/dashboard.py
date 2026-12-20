@@ -157,32 +157,49 @@ def _build_sync_backup(zip_path, config_dir, log_path):
     Flask 非依存の純ロジックとして切り出し、テスト可能にする。
     Returns: zip に書き込んだ arcname のリスト。
     """
+    import tempfile
     import zipfile
     written = []
-    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-        if config_dir and os.path.isdir(config_dir):
-            for root, _dirs, files in os.walk(config_dir):
-                for fname in files:
-                    fpath = os.path.join(root, fname)
-                    # ZIP 仕様上、パス区切りは常に '/'。Windows の os.sep ('\\')
-                    # をそのまま使うと復元側でディレクトリ構造が壊れる。
-                    rel = os.path.relpath(fpath, config_dir).replace(os.sep, '/')
-                    arc = 'config/' + rel
-                    zf.write(fpath, arc)
+    zip_abs = os.path.abspath(zip_path)
+    zip_dir = os.path.dirname(zip_abs) or "."
+    os.makedirs(zip_dir, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=f".{os.path.basename(zip_abs)}.", suffix=".tmp", dir=zip_dir
+    )
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+            if config_dir and os.path.isdir(config_dir):
+                for root, _dirs, files in os.walk(config_dir):
+                    for fname in files:
+                        fpath = os.path.join(root, fname)
+                        # ZIP 仕様上、パス区切りは常に '/'。Windows の os.sep ('\\')
+                        # をそのまま使うと復元側でディレクトリ構造が壊れる。
+                        rel = os.path.relpath(fpath, config_dir).replace(os.sep, '/')
+                        arc = 'config/' + rel
+                        zf.write(fpath, arc)
+                        written.append(arc)
+            if log_path:
+                if os.path.exists(log_path):
+                    arc = os.path.basename(log_path)
+                    zf.write(log_path, arc)
                     written.append(arc)
-        if log_path:
-            if os.path.exists(log_path):
-                arc = os.path.basename(log_path)
-                zf.write(log_path, arc)
-                written.append(arc)
-            # ローテートされた gzip アーカイブも同梱（会話履歴の完全バックアップ）
+                # ローテートされた gzip アーカイブも同梱（会話履歴の完全バックアップ）
+                try:
+                    from conversation_log import _find_archives
+                    for gz_path in _find_archives(log_path):
+                        arc = os.path.basename(gz_path)
+                        zf.write(gz_path, arc)
+                        written.append(arc)
+                except Exception:
+                    pass
+        os.replace(tmp_path, zip_abs)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
             try:
-                from conversation_log import _find_archives
-                for gz_path in _find_archives(log_path):
-                    arc = os.path.basename(gz_path)
-                    zf.write(gz_path, arc)
-                    written.append(arc)
-            except Exception:
+                os.remove(tmp_path)
+            except OSError:
                 pass
     # sync バックアップ zip は config/mood.json / user_profile.json / 会話ログ
     # (avatar_event_log.jsonl + 圧縮アーカイブ) を含む — 全て個人データ。

@@ -1278,8 +1278,8 @@ def _export_log(conv_log, dest: str, lang: str,
         pass
     try:
         csv_text = conv_log.to_csv(avatar_label=avatar_label, include_archives=True)
-        with open(dest, "w", encoding="utf-8") as f:
-            f.write(csv_text)
+        from fsutil import atomic_write_text
+        atomic_write_text(dest, csv_text)
     except Exception:  # pragma: no cover - defensive
         if lang == "en":
             output_fn(f"(Failed to export the log to '{dest}')")

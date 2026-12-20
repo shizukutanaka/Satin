@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 import random
 import threading
@@ -46,8 +47,24 @@ except Exception:  # pragma: no cover - defensive fallback
         return []
 
 try:
+    from fsutil import iter_gz_lines as _iter_gz_lines
     from fsutil import load_jsonl_dicts as _load_jsonl_dicts
 except Exception:  # pragma: no cover - defensive fallback
+    def _iter_gz_lines(path: str, *, encoding: str = "utf-8"):
+        import gzip
+        import zlib
+        if not os.path.exists(path):
+            return
+        try:
+            with gzip.open(path, "rb") as f:
+                for raw_line in f:
+                    try:
+                        yield raw_line.decode(encoding)
+                    except UnicodeDecodeError:
+                        continue
+        except (OSError, EOFError, zlib.error):
+            return
+
     def _load_jsonl_dicts(path: str, *, encoding: str = "utf-8") -> List[Dict]:
         import json
         if not os.path.exists(path):
@@ -86,18 +103,16 @@ def _load_jsonl_with_archives(path: str) -> List[Dict]:
     entries: List[Dict] = list(_load_jsonl_dicts(path))
     for gz_path in _find_archives(path):
         try:
-            import gzip
             import json
-            with gzip.open(gz_path, "rt", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if not line.strip():
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(obj, dict):
-                        entries.append(obj)
+            for line in _iter_gz_lines(gz_path):
+                if not line.strip():
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    entries.append(obj)
         except Exception:  # pragma: no cover - defensive
             continue
     return entries
@@ -172,6 +187,15 @@ def _start_of_day(ts: float) -> float:
     return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
+def _is_finite_number(value) -> bool:
+    """JSON 読み込みで混入しうる NaN/inf/bool を数値タイムスタンプから除外する。"""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
 def wellbeing_summary(
     event_log_path: Optional[str] = None,
     days: int = 3,
@@ -218,7 +242,7 @@ def wellbeing_summary(
         if ev.get("event_type") not in _USER_EVENT_TYPES:
             continue
         ts = ev.get("timestamp")
-        if not isinstance(ts, (int, float)) or ts < cutoff or ts > real_now:
+        if not _is_finite_number(ts) or ts < cutoff or ts > real_now:
             continue
         text = (ev.get("details") or {}).get("text") or ""
         s = _classify_sentiment(text)
@@ -343,7 +367,7 @@ def wellbeing_shift(
         if ev.get("event_type") not in _USER_EVENT_TYPES:
             continue
         ts = ev.get("timestamp")
-        if not isinstance(ts, (int, float)) or ts > real_now:
+        if not _is_finite_number(ts) or ts > real_now:
             continue
         text = (ev.get("details") or {}).get("text") or ""
         s = _classify_sentiment(text)

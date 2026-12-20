@@ -75,6 +75,14 @@ class CacheStats:
 
 logger = logging.getLogger(__name__)
 
+
+def _parse_cache_timestamp(data: Dict[str, Any]) -> datetime:
+    raw = data.get("timestamp")
+    if not isinstance(raw, str):
+        raise ValueError("cache timestamp is missing or not a string")
+    return datetime.fromisoformat(raw)
+
+
 class CacheManager:
     """Enhanced cache management system"""
     
@@ -246,7 +254,7 @@ class CacheManager:
             for cache_file in self.cache_dir.glob("*.json"):
                 try:
                     data = json.loads(cache_file.read_text(encoding="utf-8"))
-                    timestamp = datetime.fromisoformat(data.get("timestamp", datetime.now().isoformat()))
+                    timestamp = _parse_cache_timestamp(data)
                     if datetime.now() - timestamp < timedelta(seconds=self.cache_ttl):
                         # cleanup デーモンは __init__ で既に起動済みのため保護する。
                         with self._cache_lock:
@@ -338,7 +346,7 @@ class CacheManager:
         for cache_file in cache_files:
             try:
                 data = json.loads(cache_file.read_text(encoding="utf-8"))
-                timestamp = datetime.fromisoformat(data.get("timestamp", datetime.now().isoformat()))
+                timestamp = _parse_cache_timestamp(data)
                 if datetime.now() - timestamp > timedelta(seconds=self.cache_ttl):
                     cache_file.unlink()
                     continue
@@ -349,6 +357,10 @@ class CacheManager:
                     total_size -= file_size
             except Exception as exc:
                 logger.error("Error during disk cache cleanup", extra={"file": str(cache_file), "error": str(exc)})
+                try:
+                    cache_file.unlink()
+                except OSError:
+                    pass
 
     def get_cache_summary(self) -> Dict[str, Any]:
         """メモリとディスクキャッシュの使用状況サマリーを返す"""
@@ -414,7 +426,7 @@ class CacheManager:
             for cache_file in list(self.cache_dir.glob("*.json")):
                 try:
                     data = json.loads(cache_file.read_text(encoding="utf-8"))
-                    timestamp = datetime.fromisoformat(data.get("timestamp", datetime.now().isoformat()))
+                    timestamp = _parse_cache_timestamp(data)
                     if datetime.now() - timestamp >= timedelta(seconds=self.cache_ttl):
                         cache_file.unlink()
                         removed_disk += 1

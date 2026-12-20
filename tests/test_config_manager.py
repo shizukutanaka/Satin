@@ -109,6 +109,16 @@ class ConfigManagerBackupTests(unittest.TestCase):
         result = self.cm.restore_backup("/nonexistent/backup.json")
         self.assertFalse(result)
 
+    def test_invalid_json_backup_is_rejected_without_replacing_config(self):
+        backup = os.path.join(self._tmp, "broken.json")
+        with open(backup, "w", encoding="utf-8") as f:
+            f.write('{"test": true')
+        before = open(self.config_path, "rb").read()
+        result = self.cm.restore_backup(backup)
+        self.assertFalse(result)
+        with open(self.config_path, "rb") as f:
+            self.assertEqual(f.read(), before)
+
     def test_restore_backup_roundtrip(self):
         """Create a backup, modify config, then restore — verifies restore overwrites."""
         self.cm.create_backup()

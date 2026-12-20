@@ -1036,8 +1036,8 @@ class AutonomousAvatarViewer(AutonomousBehaviorMixin, GLViewportMixin, QOpenGLWi
         try:
             conv_log = get_conversation_log()
             csv_text = conv_log.to_csv(avatar_label=avatar_label, include_archives=True)
-            with open(dest, "w", encoding="utf-8") as f:
-                f.write(csv_text)
+            from fsutil import atomic_write_text
+            atomic_write_text(dest, csv_text)
         except Exception as e:
             logger.debug("/export-log に失敗（GUI）: %s", e)
             reply = (f"(Failed to export the log to '{dest}')" if lang == "en"

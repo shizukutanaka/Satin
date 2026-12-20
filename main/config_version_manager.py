@@ -5,6 +5,7 @@ import shutil
 import datetime
 from typing import Dict, List, Optional, Any
 from utils_profile import profile_time, log_info, log_error
+from utils_config import _load_json_object_file
 from error_handling import ConfigError
 
 VERSIONS_DIR = "config_versions"
@@ -107,7 +108,11 @@ def restore_config_version(version_path: str, config_path: str = "config.json") 
             
         if not os.path.exists(config_path):
             raise ConfigError(f"Target configuration file not found: {config_path}")
-            
+        try:
+            _load_json_object_file(version_path)
+        except (OSError, ValueError) as e:
+            raise ConfigError(f"Version file is not a valid JSON object: {e}") from e
+
         # Backup current config before restoring
         save_config_version(config_path, description="before_restore")
 

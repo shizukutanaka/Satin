@@ -241,8 +241,8 @@ def cmd_mood_export(dest: str) -> None:
         from mood import get_mood_tracker
         tracker = get_mood_tracker()
         data = tracker.to_dict()
-        with open(dest, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        from fsutil import atomic_write_text
+        atomic_write_text(dest, json.dumps(data, ensure_ascii=False, indent=2))
         print(f"好感度を '{dest}' にエクスポートしました。")
     except ImportError:
         print("[ERROR] mood モジュールが見つかりません。")
@@ -315,8 +315,8 @@ def cmd_log_export(dest: str) -> None:
         log = _get_conversation_log()
         # include_archives=True でローテート済みアーカイブも含む完全エクスポート
         events = log.search("", include_archives=True)
-        with open(dest, "w", encoding="utf-8") as f:
-            json.dump(events, f, ensure_ascii=False, indent=2)
+        from fsutil import atomic_write_text
+        atomic_write_text(dest, json.dumps(events, ensure_ascii=False, indent=2))
         print(f"会話ログ {len(events)} 件を '{dest}' にエクスポートしました。")
     except ImportError:
         print("[ERROR] conversation_log モジュールが見つかりません。")
@@ -425,21 +425,44 @@ def cmd_backup_restore(zip_path: str, dest_dir: str | None = None) -> None:
         return
 
     restored = []
+    staging = None
     try:
+        import shutil as _shutil
+        import stat as _stat
+        import tempfile
+        os.makedirs(root, exist_ok=True)
+        staging = tempfile.mkdtemp(prefix=".restore-staging-", dir=root)
+        payload = os.path.join(staging, "payload")
+        os.mkdir(payload)
+        payload_real = os.path.realpath(payload)
+        dir_modes = {}
         with zipfile.ZipFile(zip_path, "r") as zf:
-            for entry in names:
-                if entry.endswith("/"):  # skip directory-only entries
-                    continue
-                # ディレクトリトラバーサル防止
-                dest_path = os.path.realpath(os.path.join(root, entry))
-                if not dest_path.startswith(os.path.realpath(root) + os.sep):
+            for info in zf.infolist():
+                entry = info.filename
+                dest_path = os.path.realpath(os.path.join(payload_real, entry))
+                if (dest_path != payload_real
+                        and not dest_path.startswith(payload_real + os.sep)):
                     print(f"  [SKIP] 不正なパス: {entry}")
                     continue
+                if entry.endswith("/"):
+                    os.makedirs(dest_path, exist_ok=True)
+                    if os.name != "nt":
+                        unix_attrs = info.external_attr >> 16
+                        file_type = _stat.S_IFMT(unix_attrs)
+                        mode = _stat.S_IMODE(unix_attrs)
+                        rel = os.path.relpath(dest_path, payload_real)
+                        if mode and file_type in (0, _stat.S_IFDIR) and rel != ".":
+                            dir_modes[rel] = mode
+                    continue
                 os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-                with zf.open(entry) as src, open(dest_path, "wb") as dst:
-                    import shutil as _shutil
+                with zf.open(info) as src, open(dest_path, "wb") as dst:
                     _shutil.copyfileobj(src, dst)
-                # 個人データファイルはアクセス権を制限する
+                if os.name != "nt":
+                    unix_attrs = info.external_attr >> 16
+                    file_type = _stat.S_IFMT(unix_attrs)
+                    mode = _stat.S_IMODE(unix_attrs)
+                    if mode and file_type in (0, _stat.S_IFREG):
+                        os.chmod(dest_path, mode)
                 if entry.endswith((".jsonl", ".gz", ".json")):
                     try:
                         from fsutil import restrict_to_owner
@@ -447,10 +470,28 @@ def cmd_backup_restore(zip_path: str, dest_dir: str | None = None) -> None:
                     except Exception:
                         pass
                 restored.append(entry)
-                print(f"  復元: {entry}")
+
+        target_real = os.path.realpath(root)
+        for walk_root, _dirs, files in os.walk(payload_real):
+            rel = os.path.relpath(walk_root, payload_real)
+            dest_root = target_real if rel == "." else os.path.join(target_real, rel)
+            os.makedirs(dest_root, exist_ok=True)
+            for fname in files:
+                os.replace(os.path.join(walk_root, fname), os.path.join(dest_root, fname))
+        if os.name != "nt":
+            for rel, mode in sorted(
+                dir_modes.items(), key=lambda item: item[0].count(os.sep), reverse=True
+            ):
+                os.chmod(os.path.join(target_real, rel), mode)
+        for entry in restored:
+            print(f"  復元: {entry}")
     except Exception as e:
         print(f"[ERROR] 復元中にエラーが発生しました: {e}")
         sys.exit(1)
+    finally:
+        if staging is not None:
+            import shutil as _shutil
+            _shutil.rmtree(staging, ignore_errors=True)
 
     print(f"\n{len(restored)} 件のファイルを復元しました。")
 
@@ -524,8 +565,8 @@ def cmd_log_csv(dest: str) -> None:
         log_path = os.path.join(_ROOT, DEFAULT_LOGFILE)
         log = ConversationLog(log_path)
         csv_content = log.to_csv()
-        with open(dest, "w", encoding="utf-8-sig", newline="") as f:
-            f.write(csv_content)
+        from fsutil import atomic_write_text
+        atomic_write_text(dest, csv_content, encoding="utf-8-sig")
         print(f"会話ログを CSV に書き出しました: {dest}")
     except ImportError:
         print("[ERROR] conversation_log モジュールが見つかりません。")
@@ -659,13 +700,30 @@ def cmd_data_export(dest: str) -> None:
         print("(書き出す個人データはありません)")
         return
 
+    import tempfile
+    dest_abs = os.path.abspath(dest)
+    dest_dir = os.path.dirname(dest_abs) or "."
+    tmp_path = None
     try:
-        with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
+        os.makedirs(dest_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=f".{os.path.basename(dest_abs)}.", suffix=".tmp", dir=dest_dir
+        )
+        os.close(fd)
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for real, arc in entries:
                 zf.write(real, arc)
+        os.replace(tmp_path, dest_abs)
+        tmp_path = None
     except OSError as e:
         print(f"[ERROR] 書き出しに失敗しました: {e}")
         sys.exit(1)
+    finally:
+        if tmp_path is not None:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
     try:
         from fsutil import restrict_to_owner
         restrict_to_owner(dest)

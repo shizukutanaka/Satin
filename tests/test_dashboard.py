@@ -322,6 +322,22 @@ class BuildSyncBackupTests(unittest.TestCase):
         self.assertTrue(os.path.exists(zp))
 
 
+    def test_failed_build_preserves_preexisting_destination_zip(self):
+        import zipfile
+        from unittest import mock
+        zp = self._zip_path()
+        with open(zp, "wb") as f:
+            f.write(b"preexisting-backup")
+        log_path = os.path.join(self._tmp, "events.jsonl")
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        with mock.patch.object(zipfile.ZipFile, "write", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                _build_sync_backup(zp, None, log_path)
+        with open(zp, "rb") as f:
+            self.assertEqual(f.read(), b"preexisting-backup")
+
+
 # ---------------------------------------------------------------------------
 # _conversation_stats
 # ---------------------------------------------------------------------------

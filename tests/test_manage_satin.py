@@ -189,6 +189,24 @@ class MoodExportTests(unittest.TestCase):
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_failed_export_preserves_preexisting_destination(self):
+        import mood as _mood
+        _mood.reset_mood_tracker()
+        tmp = tempfile.mkdtemp()
+        try:
+            dest = os.path.join(tmp, "export.json")
+            with open(dest, "w", encoding="utf-8") as f:
+                f.write("preexisting-export")
+            with mock.patch("fsutil.atomic_write_text", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    manage_satin.cmd_mood_export(dest)
+            with open(dest, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "preexisting-export")
+        finally:
+            _mood.reset_mood_tracker()
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 # --------------------------------------------------------------------------- #
 # log subcommands
@@ -269,6 +287,20 @@ class LogExportTests(unittest.TestCase):
             data = json.loads(open(dest).read())
             self.assertIsInstance(data, list)
             self.assertGreater(len(data), 0)
+
+
+    def test_failed_export_preserves_preexisting_destination(self):
+        import conversation_log as _cl
+        with mock.patch.object(_cl, "_conversation_log", self._log, create=True):
+            self._log.log_exchange("test", "reply")
+            dest = os.path.join(self._tmp, "export.json")
+            with open(dest, "w", encoding="utf-8") as f:
+                f.write("preexisting-export")
+            with mock.patch("fsutil.atomic_write_text", side_effect=OSError("disk full")):
+                with self.assertRaises(SystemExit):
+                    manage_satin.cmd_log_export(dest)
+            with open(dest, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "preexisting-export")
 
 
 # --------------------------------------------------------------------------- #
@@ -372,6 +404,33 @@ class BackupRestoreTests(unittest.TestCase):
         # The traversal path must NOT have been written
         evil_path = os.path.normpath(os.path.join(self._dest, "../../evil.txt"))
         self.assertFalse(os.path.exists(evil_path))
+
+    def test_corrupt_member_does_not_overwrite_existing_files(self):
+        """A bad zip member must fail before touching the restore destination."""
+        import struct
+        corrupt_zip = os.path.join(self._tmp, "corrupt.zip")
+        with self._zipfile_mod.ZipFile(corrupt_zip, "w", compression=self._zipfile_mod.ZIP_STORED) as zf:
+            zf.writestr("config/persona.json", '{"name":"restored"}')
+            zf.writestr("avatar_event_log.jsonl", "x" * 128)
+        data = bytearray(open(corrupt_zip, "rb").read())
+        with self._zipfile_mod.ZipFile(corrupt_zip) as zf:
+            info = zf.getinfo("avatar_event_log.jsonl")
+            off = info.header_offset
+        name_len, extra_len = struct.unpack_from("<HH", data, off + 26)
+        data[off + 30 + name_len + extra_len] ^= 0xFF
+        open(corrupt_zip, "wb").write(data)
+
+        existing = os.path.join(self._dest, "config", "persona.json")
+        os.makedirs(os.path.dirname(existing), exist_ok=True)
+        with open(existing, "wb") as f:
+            f.write(b'{"name":"original"}')
+
+        with mock.patch("builtins.input", return_value="y"), \
+                self.assertRaises(SystemExit):
+            manage_satin.cmd_backup_restore(corrupt_zip, self._dest)
+        with open(existing, "rb") as f:
+            self.assertEqual(f.read(), b'{"name":"original"}')
+        self.assertFalse(os.path.exists(os.path.join(self._dest, "avatar_event_log.jsonl")))
 
     def test_directory_entries_in_zip_do_not_crash(self):
         """Zip files with directory entries (ending in '/') must be skipped, not crash.
@@ -613,6 +672,25 @@ class LogCsvTests(unittest.TestCase):
             content = open(dest, encoding="utf-8-sig").read()
             self.assertIn("timestamp", content)
             self.assertIn("hello", content)
+
+
+    def test_failed_csv_export_preserves_preexisting_destination(self):
+        from conversation_log import ConversationLog, reset_conversation_log
+        reset_conversation_log()
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = os.path.join(tmp, "events.jsonl")
+            log = ConversationLog(log_path)
+            log.log_exchange("hello", "hi")
+            dest = os.path.join(tmp, "conv.csv")
+            with open(dest, "w", encoding="utf-8") as f:
+                f.write("preexisting-backup")
+            from unittest import mock
+            import conversation_log as _cl
+            with mock.patch.object(_cl, "DEFAULT_LOGFILE", log_path),                  mock.patch.object(manage_satin, "_ROOT", tmp),                  mock.patch("fsutil.atomic_write_text", side_effect=OSError("disk full")):
+                with self.assertRaises(SystemExit):
+                    manage_satin.cmd_log_csv(dest)
+            with open(dest, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "preexisting-backup")
 
 
 class PersonaShowTests(unittest.TestCase):
@@ -992,6 +1070,26 @@ class DataExportTests(unittest.TestCase):
         out = self._quiet(manage_satin.cmd_data_export, self._zip)
         self.assertIn("ありません", out)
         self.assertFalse(os.path.exists(self._zip))
+
+    def test_failed_export_preserves_preexisting_destination_zip(self):
+        """A mid-export failure must not truncate a good backup at the same path."""
+        import zipfile
+        with open(self._zip, "wb") as f:
+            f.write(b"PREVIOUS-GOOD-BACKUP")
+        real_write = zipfile.ZipFile.write
+        seen = []
+
+        def flaky_write(zf, filename, arcname=None, *args, **kwargs):
+            seen.append(arcname)
+            if len(seen) == 2:
+                raise OSError("simulated disk failure")
+            return real_write(zf, filename, arcname, *args, **kwargs)
+
+        with mock.patch.object(zipfile.ZipFile, "write", flaky_write), \
+                self.assertRaises(SystemExit):
+            self._quiet(manage_satin.cmd_data_export, self._zip)
+        with open(self._zip, "rb") as f:
+            self.assertEqual(f.read(), b"PREVIOUS-GOOD-BACKUP")
 
     def test_file_outside_root_is_excluded(self):
         import zipfile

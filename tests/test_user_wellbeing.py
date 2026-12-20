@@ -206,6 +206,32 @@ class WellbeingSummaryArchiveTests(unittest.TestCase):
         s = uw.wellbeing_summary(event_log_path=self._log, days=3, now=self._now)
         self.assertEqual(s["sample_size"], 0)
 
+    def test_undecodable_archive_row_is_skipped_not_replacement_decoded(self):
+        """Regression: errors="replace" silently accepted corrupted text as U+FFFD."""
+        import gzip
+        open(self._log, "w").close()
+        gz_path = self._log + ".20260101_000000.gz"
+        ts = int(self._now - 3600)
+        with gzip.open(gz_path, "wb") as fh:
+            fh.write((
+                '{"event_type":"user_comment","timestamp":' + str(ts) +
+                ',"details":{"text":"thank \xff you"}}\n'
+            ).encode("latin1"))
+            fh.write((
+                '{"event_type":"user_comment","timestamp":' + str(ts + 1) +
+                ',"details":{"text":"ordinary"}}\n'
+            ).encode("utf-8"))
+        entries = uw._load_jsonl_with_archives(self._log)
+        texts = [ev["details"]["text"] for ev in entries]
+        self.assertEqual(texts, ["ordinary"])
+        self.assertNotIn("\ufffd", "".join(texts))
+
+    def test_nan_timestamp_is_skipped_not_counted_as_recent(self):
+        with open(self._log, "w", encoding="utf-8") as f:
+            f.write('{"event_type":"user_comment","timestamp":NaN,"details":{"text":"最悪"}}\n')
+        s = uw.wellbeing_summary(event_log_path=self._log, days=3, now=self._now)
+        self.assertEqual(s["sample_size"], 0)
+
 
 class WellbeingMessageTests(unittest.TestCase):
     def test_neutral_returns_empty(self):

@@ -172,6 +172,14 @@ class ConcernDetectionTests(_LogBase):
         self.assertEqual(s["busiest_day_events"], 2)
         self.assertEqual(s["concern"], "none")
 
+    def test_nan_timestamp_is_skipped_without_crashing(self):
+        with open(self._log, "w", encoding="utf-8") as f:
+            f.write('{"event_type":"user_comment","timestamp":NaN,"details":{"text":"x"}}\n')
+            f.write(json.dumps(self._user_event(self._at_hour(15), "valid")) + "\n")
+        s = ug.usage_summary(event_log_path=self._log, now=self._now)
+        self.assertEqual(s["busiest_day_events"], 1)
+        self.assertEqual(s["concern"], "none")
+
 
 class ArchiveTests(_LogBase):
     """Rotated .gz archives must be included (mirrors the user_wellbeing fix)."""

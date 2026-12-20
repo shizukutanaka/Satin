@@ -219,6 +219,15 @@ class SearchLogsTests(unittest.TestCase):
             self.assertIn("timestamp", results[0])
             self.assertIn("message", results[0])
 
+    def test_undecodable_line_does_not_hide_later_matches(self):
+        log_file = self._mgr.log_dir / "corrupt.log"
+        with open(log_file, "wb") as f:
+            f.write(b"2024-01-15 09:00:00 - app - ERROR - before_marker\n")
+            f.write(b"2024-01-15 09:01:00 - app - ERROR - bad \xff byte\n")
+            f.write(b"2024-01-15 09:02:00 - app - ERROR - after_marker\n")
+        messages = [r["message"] for r in self._mgr.search_logs("after_marker")]
+        self.assertTrue(any("after_marker" in m for m in messages))
+
 
 class AnalyzeLogsTests(unittest.TestCase):
     def setUp(self):
@@ -253,6 +262,16 @@ class AnalyzeLogsTests(unittest.TestCase):
     def test_analyze_counts_warnings(self):
         result = self._mgr.analyze_logs()
         self.assertGreaterEqual(result["warning_count"], 1)
+
+    def test_undecodable_line_does_not_hide_later_rows(self):
+        log_file = self._mgr.log_dir / "corrupt.log"
+        with open(log_file, "wb") as f:
+            f.write(b"2024-01-15 09:00:00 - app - ERROR - corrupt_before\n")
+            f.write(b"2024-01-15 09:01:00 - app - ERROR - bad \xff byte\n")
+            f.write(b"2024-01-15 09:02:00 - app - ERROR - corrupt_after\n")
+        result = self._mgr.analyze_logs()
+        messages = [msg for msg, _count in result.get("top_errors", [])]
+        self.assertIn("corrupt_after", messages)
 
     def test_top_errors_aggregated_across_multiple_files(self):
         """Regression: _analyze_file used local error_counts dicts that were

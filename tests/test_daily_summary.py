@@ -188,6 +188,29 @@ class LoadJsonlTests(unittest.TestCase):
         self.assertEqual(len(result), 2)
         self.assertTrue(all(isinstance(e, dict) for e in result))
 
+    def test_undecodable_live_line_is_skipped_and_later_rows_are_read(self):
+        """Regression: one invalid UTF-8 byte must not make the rest vanish."""
+        path = os.path.join(self._tmp, "undecodable_live.jsonl")
+        with open(path, "wb") as f:
+            f.write(b'{"key": "before"}\n')
+            f.write(b'{"key": "corrupt \xff byte"}\n')
+            f.write(b'{"key": "after"}\n')
+        result = _load_jsonl(path)
+        self.assertEqual([e["key"] for e in result], ["before", "after"])
+
+    def test_undecodable_archive_line_is_not_replacement_decoded(self):
+        """A corrupt archived row must be skipped, not accepted with U+FFFD."""
+        import gzip
+        path = os.path.join(self._tmp, "events.jsonl")
+        open(path, "w").close()
+        gz_path = path + ".20260101_000000.gz"
+        with gzip.open(gz_path, "wb") as f:
+            f.write(b'{"key": "before"}\n')
+            f.write(b'{"key": "corrupt \xff byte"}\n')
+            f.write(b'{"key": "after"}\n')
+        result = _load_jsonl(path, include_archives=True)
+        self.assertEqual([e["key"] for e in result], ["before", "after"])
+
 
 class DateStrTests(unittest.TestCase):
     def test_valid_timestamp(self):
