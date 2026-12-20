@@ -590,6 +590,18 @@ class MoodHistoryTests(unittest.TestCase):
         self.assertEqual(len(today_entries), 1,
                          f"Expected exactly 1 today-entry, got: {today_entries}")
 
+    def test_undecodable_history_line_does_not_block_future_snapshots(self):
+        """Regression: one invalid UTF-8 row made every later snapshot fail."""
+        with open(self._history_path, "wb") as f:
+            f.write(b'{"date":"2020-01-01","affinity":50.0,"level":"neutral"}\n')
+            f.write(b'{"date":"2020-01-02","affinity":60.0,"level":"neutral","bad":"\xff"}\n')
+        t = self._make_tracker(affinity=70.0)
+        self.assertTrue(t.snapshot_to_history(self._history_path))
+        from mood import load_mood_history
+        entries = load_mood_history(self._history_path)
+        self.assertEqual(len(entries), 2)
+        self.assertAlmostEqual(entries[-1]["affinity"], 70.0, places=1)
+
     def test_repeated_snapshots_produce_no_blank_lines(self):
         """Regression: readlines() retains \\n; joining with \\n doubled blank lines.
 

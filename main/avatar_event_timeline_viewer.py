@@ -54,9 +54,11 @@ class EventTimelineViewer(QMainWindow if QMainWindow is not None else object):
             if not os.path.exists(path):
                 raise FileNotFoundError(path)
             for ev in iter_jsonl_dicts(path):
+                try:
+                    ts = datetime.fromtimestamp(ev.get("timestamp") or 0).strftime("%m-%d %H:%M:%S")
+                except (TypeError, ValueError, OverflowError, OSError):
+                    continue
                 self.events.append(ev)
-            for ev in self.events:
-                ts = datetime.fromtimestamp(ev.get("timestamp") or 0).strftime("%m-%d %H:%M:%S")
                 etype = ev.get("event_type", "")
                 summary = f"[{ts}] {etype}"
                 self.list_widget.addItem(summary)

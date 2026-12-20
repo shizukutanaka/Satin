@@ -110,6 +110,17 @@ class ConfigVersionManagerTests(unittest.TestCase):
         for p in paths:
             self.assertTrue(os.path.exists(p))
 
+    def test_corrupt_version_is_rejected_without_replacing_config(self):
+        bad = os.path.join(self._tmp, "config_versions", "config.json.broken.bak")
+        os.makedirs(os.path.dirname(bad), exist_ok=True)
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write('{"key": "truncated"')
+        before = open(self.config_path, "rb").read()
+        with self.assertRaises(cvm.ConfigError):
+            cvm.restore_config_version(bad, self.config_path)
+        with open(self.config_path, "rb") as f:
+            self.assertEqual(f.read(), before)
+
     def test_restore_leaves_no_temp_files(self):
         # The atomic restore writes to a tempfile then os.replace()s it; verify
         # no mkstemp leftovers remain in the config directory afterward.

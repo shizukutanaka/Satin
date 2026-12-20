@@ -633,9 +633,16 @@ class MoodTracker:
 
             lines: List[str] = []
             if os.path.exists(history_path):
-                with open(history_path, encoding="utf-8") as f:
-                    # rstrip('\n') so "\n".join(lines) doesn't insert blank lines
-                    lines = [l.rstrip("\n") for l in f.readlines() if l.strip()]
+                with open(history_path, "rb") as f:
+                    decoded_lines: List[str] = []
+                    for raw_line in f:
+                        try:
+                            line = raw_line.decode("utf-8")
+                        except UnicodeDecodeError:
+                            continue
+                        if line.strip():
+                            decoded_lines.append(line.rstrip("\r\n"))
+                    lines = decoded_lines
 
             # 最終行が今日なら上書き、それ以外なら追記。
             # 「最終行が今日かどうか」の判定は lines[-1] のパース結果に依存するが、

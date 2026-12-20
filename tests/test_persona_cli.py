@@ -2353,6 +2353,18 @@ class ExportClearLogTests(unittest.TestCase):
         self.assertTrue(any(dest in line for line in out),
                         "Output must confirm the export destination")
 
+    def test_failed_export_preserves_preexisting_destination(self):
+        self._log.log_exchange("new", "content")
+        dest = os.path.join(self._tmp, "out.csv")
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write("preexisting-export")
+        out = []
+        with mock.patch("fsutil.atomic_write_text", side_effect=OSError("disk full")):
+            persona_cli._export_log(self._log, dest, "ja", out.append)
+        with open(dest, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "preexisting-export")
+        self.assertTrue(any("失敗" in line for line in out))
+
     def test_export_log_none_conv_log_does_not_crash(self):
         """Direct helper call: run_chat substitutes a default log for None,
         so the None-guard is only reachable by calling the helper directly."""

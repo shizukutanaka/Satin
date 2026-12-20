@@ -117,6 +117,14 @@ def _read_config_file(file_path: Path) -> Dict[str, Any]:
         logger.error(f"設定ファイルの読み込みに失敗しました: {file_path}\n{str(e)}")
         return {}
 
+def _load_json_object_file(file_path: Union[str, Path]) -> Dict[str, Any]:
+    with open(file_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("JSON root is not an object")
+    return data
+
+
 def _environment_layer_path(base_path: Path, env_name: str) -> Path:
     """ベース config.json に対する環境レイヤー config.<env>.json のパスを返す。"""
     return base_path.with_name(f"{base_path.stem}.{env_name}{base_path.suffix}")

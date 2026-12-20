@@ -196,6 +196,21 @@ class ExportLogGuiTests(unittest.TestCase):
         self.assertIn("hello there", content)
         self.assertIn(dest, v.comment_text)
 
+    def test_failed_export_preserves_preexisting_destination(self):
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        dest = os.path.join(tmp, "out.csv")
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write("preexisting-export")
+        conv_log = _FakeConvLog(os.path.join(tmp, "c.jsonl"))
+        conv_log.log_exchange("new", "content")
+        v = _fake_viewer()
+        with mock.patch.object(_mod, "get_conversation_log", return_value=conv_log),              mock.patch("fsutil.atomic_write_text", side_effect=OSError("disk full")):
+            v._cmd_export_log_gui(dest, "ja")
+        with open(dest, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "preexisting-export")
+        self.assertIn("失敗", v.comment_text)
+
     def test_default_path_used_when_empty(self):
         import tempfile, contextlib
         tmp = tempfile.mkdtemp()

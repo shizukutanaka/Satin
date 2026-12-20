@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -127,6 +128,15 @@ def _start_of_day(ts: float) -> float:
     return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
+def _is_finite_number(value) -> bool:
+    """JSON 読み込みで混入しうる NaN/inf/bool を数値タイムスタンプから除外する。"""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
 def usage_summary(
     event_log_path: Optional[str] = None,
     days: int = _DEFAULT_WINDOW_DAYS,
@@ -154,7 +164,7 @@ def usage_summary(
         if ev.get("event_type") not in _USER_EVENT_TYPES:
             continue
         ts = ev.get("timestamp")
-        if not isinstance(ts, (int, float)) or ts < cutoff or ts > real_now:
+        if not _is_finite_number(ts) or ts < cutoff or ts > real_now:
             continue
         lt = time.localtime(ts)
         if _LATE_NIGHT_START_HOUR <= lt.tm_hour < _LATE_NIGHT_END_HOUR:

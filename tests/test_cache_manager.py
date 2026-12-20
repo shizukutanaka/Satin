@@ -177,6 +177,15 @@ class CleanupDiskCacheTests(unittest.TestCase):
     def tearDown(self):
         self.cm.shutdown(wait=True)
 
+    def test_missing_timestamp_cache_file_is_not_treated_as_fresh(self):
+        import json
+        p = self.cm.cache_dir / "missing_timestamp.json"
+        p.write_text(json.dumps({"value": "stale"}), encoding="utf-8")
+        self.cm._warmup_cache()
+        self.assertNotIn("missing_timestamp", self.cm.memory_cache)
+        self.cm._cleanup_disk_cache()
+        self.assertFalse(p.exists())
+
     def test_cleanup_does_not_raise_on_size_eviction(self):
         """Regression: stat() after unlink() used to raise FileNotFoundError
         when a cache file was evicted because total size exceeded disk_cache_size."""

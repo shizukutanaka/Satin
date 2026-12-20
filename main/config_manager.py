@@ -3,12 +3,13 @@
 """
 import copy
 import logging
+import os
 import shutil
 import threading
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, Any, Optional, List
-from utils_config import get_config, update_config, validate_config, DEFAULT_CONFIG_FILE, _ensure_loaded
+from utils_config import get_config, update_config, validate_config, DEFAULT_CONFIG_FILE, _ensure_loaded, _load_json_object_file
 
 logger = logging.getLogger(__name__)
 
@@ -99,14 +100,30 @@ class ConfigManager:
             if not backup_path.exists():
                 logger.error(f"バックアップファイルが見つかりません: {backup_file}")
                 return False
-            
+            try:
+                _load_json_object_file(backup_path)
+            except (OSError, ValueError) as e:
+                logger.error(f"バックアップファイルが不正です: {backup_file}: {e}")
+                return False
+
             # 設定ファイルをバックアップ
             self.create_backup()
-            
-            # バックアップから復元
-            shutil.copy2(backup_path, self.config_path)
+
+            import tempfile
+            dest_dir = str(Path(self.config_path).parent)
+            fd, tmp_path = tempfile.mkstemp(dir=dest_dir)
+            os.close(fd)
+            try:
+                shutil.copy2(backup_path, tmp_path)
+                os.replace(tmp_path, self.config_path)
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
             logger.info(f"設定を復元しました: {backup_file}")
-            
+
             # 設定の再読み込み
             self.load()
             return True
