@@ -15,6 +15,7 @@ try:
 except ImportError:
     psutil = None  # type: ignore
 import logging
+import math
 import threading
 import time
 from datetime import datetime
@@ -22,6 +23,24 @@ from typing import Dict, Any
 from config_manager import get_config_manager
 
 logger = logging.getLogger(__name__)
+
+
+def _finite_numeric_setting_or_default(value, default):
+    """有限な数値設定だけを採用し、非有限値・非数値は既定値へ倒す。
+
+    plugin 設定 JSON の 1e999/NaN/Infinity は inf/nan として読み込まれる。
+    これらは truthy なので ``value or default`` では弾けず、nan/inf の閾値は
+    比較を常に false にしてアラートを黙って無効化し、nan/inf の interval は
+    time.sleep を例外で停止させる。falsy 値（None/0）は従来通り既定値扱い。
+    """
+    if not value:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    return value
+
 
 class PerformanceMonitor:
     """パフォーマンス監視クラス"""
@@ -46,16 +65,16 @@ class PerformanceMonitor:
         self.running = False
 
         if self.settings:
-            self.interval = self.settings.get("interval") or 5
+            self.interval = _finite_numeric_setting_or_default(self.settings.get("interval"), 5)
             self.thresholds = {
-                "memory": self.settings.get("memory_threshold") or 80,
-                "cpu": self.settings.get("cpu_threshold") or 90,
-                "disk": self.settings.get("disk_threshold") or 90,
-                "network": self.settings.get("network_threshold") or 1_000_000,
+                "memory": _finite_numeric_setting_or_default(self.settings.get("memory_threshold"), 80),
+                "cpu": _finite_numeric_setting_or_default(self.settings.get("cpu_threshold"), 90),
+                "disk": _finite_numeric_setting_or_default(self.settings.get("disk_threshold"), 90),
+                "network": _finite_numeric_setting_or_default(self.settings.get("network_threshold"), 1_000_000),
             }
             _ae = self.settings.get("alert_enabled")
             self.alert_enabled = True if _ae is None else bool(_ae)
-            self.alert_threshold = self.settings.get("alert_threshold") or 3
+            self.alert_threshold = _finite_numeric_setting_or_default(self.settings.get("alert_threshold"), 3)
             
     def start_monitoring(self) -> None:
         """モニタリングを開始"""

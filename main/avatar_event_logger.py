@@ -1,4 +1,5 @@
 import json
+import math
 import time
 import threading
 from datetime import datetime
@@ -61,8 +62,15 @@ class AvatarEventLogger:
             if t is not None and i > 0:
                 prev_t = events[i - 1].get("timestamp")
                 if prev_t is not None:
-                    dt = (t - prev_t) * delay_factor
-                    if dt > 0:
+                    try:
+                        dt = (t - prev_t) * delay_factor
+                    except TypeError:
+                        dt = None
+                    try:
+                        should_sleep = dt is not None and math.isfinite(dt) and dt > 0
+                    except (TypeError, OverflowError):
+                        should_sleep = False
+                    if should_sleep:
                         time.sleep(dt)
             callback(event)
 

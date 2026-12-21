@@ -107,6 +107,16 @@ class SchemaValidationTests(unittest.TestCase):
         errs = _validate_against_schema(200, {"type": "number", "maximum": 100}, "val")
         self.assertTrue(any("maximum" in e for e in errs))
 
+    def test_nan_violates_number_even_with_minimum_and_maximum(self):
+        """Regression: every comparison against NaN is false, so a schema of
+        minimum=0/maximum=1 accepted it as a valid number."""
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                errs = _validate_against_schema(
+                    bad, {"type": "number", "minimum": 0, "maximum": 1}, "val"
+                )
+                self.assertTrue(errs, f"non-finite {bad} must be rejected")
+
     def test_min_length(self):
         errs = _validate_against_schema("ab", {"type": "string", "minLength": 5}, "s")
         self.assertTrue(any("minLength" in e for e in errs))

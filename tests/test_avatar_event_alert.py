@@ -148,6 +148,64 @@ class MonitorLogDeduplicationTest(unittest.TestCase):
         self.assertIn("after", alerts[1])
 
 
+class NonFiniteTimestampAlertTests(unittest.TestCase):
+    """Regression: JSONL timestamps written as 1e999/NaN/Infinity are parsed
+    by json.loads as inf/nan.  datetime.fromtimestamp() then raised inside the
+    loop's broad outer handler after the event had already been marked seen,
+    permanently dropping that error alert.  Non-finite timestamps must use the
+    same epoch fallback as null timestamps and still send the alert."""
+
+    def test_nonfinite_timestamp_error_event_still_alerts(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__('shutil').rmtree(tmp, ignore_errors=True))
+        for bad in (float("inf"), float("-inf"), float("nan")):
+            with self.subTest(bad=bad):
+                logfile = os.path.join(tmp, "events.log")
+                with open(logfile, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({
+                        "timestamp": bad,
+                        "event_type": "error",
+                        "details": {"text": "boom"},
+                    }) + "\n")
+                alerts = []
+                with patch.object(avatar_event_alert, "send_slack_alert",
+                                  lambda _url, msg: alerts.append(msg)):
+                    with patch("avatar_event_alert.time") as mock_time:
+                        mock_time.sleep.side_effect = KeyboardInterrupt
+                        try:
+                            avatar_event_alert.monitor_log(logfile, "http://hook", poll_interval=0)
+                        except (KeyboardInterrupt, SystemExit):
+                            pass
+                self.assertEqual(len(alerts), 1)
+                self.assertIn("error", alerts[0])
+                self.assertIn("boom", alerts[0])
+
+
+    def test_nan_timestamp_is_deduplicated_across_polls(self):
+        """Regression: NaN != NaN, so the (timestamp, event_type) dedup key
+        never matched on the next poll and the same corrupt error row was
+        re-alerted forever.  Non-finite timestamps must use a stable dedup key."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__('shutil').rmtree(tmp, ignore_errors=True))
+        logfile = os.path.join(tmp, "events.log")
+        with open(logfile, "w", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "timestamp": float("nan"),
+                "event_type": "error",
+                "details": {"text": "boom"},
+            }) + "\n")
+        alerts = []
+        with patch.object(avatar_event_alert, "send_slack_alert",
+                          lambda _url, msg: alerts.append(msg)):
+            with patch("avatar_event_alert.time") as mock_time:
+                mock_time.sleep.side_effect = [None, KeyboardInterrupt]
+                try:
+                    avatar_event_alert.monitor_log(logfile, "http://hook", poll_interval=0)
+                except (KeyboardInterrupt, SystemExit):
+                    pass
+        self.assertEqual(len(alerts), 1)
+
+
 class MissingKeysRobustnessTest(unittest.TestCase):
     """Regression: bracket access on ev['event_type'] etc. raised KeyError for incomplete events."""
 

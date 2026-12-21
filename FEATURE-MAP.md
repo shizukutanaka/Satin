@@ -164,13 +164,13 @@ and OpenGL; not measurable in this environment).
 | Dashboard host | default `127.0.0.1` | `satin_launcher.py: --host` |
 | UI languages | 14 locale files in `main/` | `main/i18n.py: _discover_supported_langs()` over `main/*.json` |
 | Python modules in `main/` | 89 | file listing, 2026-12-12 |
-| Test suite size | 115 test files; 3158 passed / 1 skipped | §4 |
+| Test suite size | 118 test files; 3193 passed / 1 skipped | §4 |
 
 ## 4. How to verify this map
 
 - Full test suite: `~/workspace/tmp-work/satin-venv/bin/python -m pytest tests/ -q`
-  from the repo root — most recently measured 2026-12-20:
-  **3158 passed, 1 skipped**.
+  from the repo root — most recently measured 2026-12-22:
+  **3193 passed, 1 skipped**.
 - Config check without launching: `python satin_launcher.py --validate`
   (exit 1 on error).
 - First-success smoke: `printf 'こんにちは\n/mood\n/quit\n' | python satin_launcher.py --chat`

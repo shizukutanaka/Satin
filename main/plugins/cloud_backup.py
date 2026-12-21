@@ -10,12 +10,31 @@
 import os
 import json
 import logging
+import math
 from datetime import datetime, timedelta
 from typing import Dict, Any, List
 from google.cloud import storage
 from config_manager import get_config_manager
 
 logger = logging.getLogger(__name__)
+
+
+def _finite_number_or_default(value, default):
+    """有限な数値設定だけを採用し、非有限値・非数値は既定値へ倒す。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if isinstance(value, float) and not math.isfinite(value):
+        return default
+    return value
+
+
+def _finite_int_or_default(value, default: int) -> int:
+    """整数設定として使える有限値だけを採用し、非有限値・非整数は既定値へ倒す。"""
+    value = _finite_number_or_default(value, default)
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else default
+    return int(value)
+
 
 class CloudBackupPlugin:
     """クラウドバックアッププラグインクラス"""
@@ -27,8 +46,8 @@ class CloudBackupPlugin:
         if self.settings:
             self.bucket_name = self.settings.get("bucket_name")
             self.schedule = self.settings.get("schedule", "daily")
-            self.max_age = self.settings.get("max_age_days", 30)
-            self.max_backups = self.settings.get("max_backups", 10)
+            self.max_age = _finite_number_or_default(self.settings.get("max_age_days", 30), 30)
+            self.max_backups = _finite_int_or_default(self.settings.get("max_backups", 10), 10)
             
             # Google Cloud Storageクライアントの初期化
             self.client = storage.Client()

@@ -3,6 +3,7 @@
 """
 import copy
 import logging
+import math
 import os
 import shutil
 import threading
@@ -12,6 +13,32 @@ from typing import Dict, Any, Optional, List
 from utils_config import get_config, update_config, validate_config, DEFAULT_CONFIG_FILE, _ensure_loaded, _load_json_object_file
 
 logger = logging.getLogger(__name__)
+
+
+def _finite_int_config_or_default(value, default: int) -> int:
+    """設定ファイル由来の整数値を返す。非有限値・非整数は既定値へ倒す。
+
+    JSON の 1e999 は float("inf")、NaN/Infinity は Python json の拡張解釈で
+    inf/nan として読み込まれる。これらをスライスへそのまま使うと TypeError に
+    なり、バックアップ保持処理全体が広範な例外ハンドラで静かに無効化される。
+    文字列の整数は従来の緩い設定入力との互換のため受理し、整数でない float
+    （5.5 等）や bool は受理しない。
+    """
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if math.isfinite(value) and value.is_integer():
+            return int(value)
+        return default
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return default
+    return default
+
 
 class ConfigManager:
     """
@@ -136,7 +163,8 @@ class ConfigManager:
         try:
             # 設定から最大バックアップ数を取得
             config = get_config()
-            max_backups = ((config.get("settings") or {}).get("backup") or {}).get("max_backups", 5)
+            raw_max_backups = ((config.get("settings") or {}).get("backup") or {}).get("max_backups", 5)
+            max_backups = _finite_int_config_or_default(raw_max_backups, 5)
             
             # バックアップファイルを日付順にソート
             backup_files = sorted(
