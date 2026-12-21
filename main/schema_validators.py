@@ -38,6 +38,7 @@ from enum import Enum
 from datetime import datetime
 from urllib.parse import urlparse
 import re
+import math
 
 
 class ContentType(str, Enum):
@@ -85,7 +86,9 @@ def validate_api_key(v: str) -> str:
 
 
 def validate_positive_number(v: Union[int, float]) -> Union[int, float]:
-    """Validate positive number."""
+    """Validate positive finite number."""
+    if isinstance(v, float) and not math.isfinite(v):
+        raise ValueError("Value must be finite")
     if v <= 0:
         raise ValueError("Value must be positive")
     return v

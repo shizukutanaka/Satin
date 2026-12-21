@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -336,6 +337,9 @@ def _validate_against_schema(value: Any, schema: dict, path: str) -> List[str]:
         min_val = schema.get("minimum")
         max_val = schema.get("maximum")
         label = path or "(root)"
+        if isinstance(value, float) and not math.isfinite(value):
+            errors.append(f"{label}: expected finite number, got {value}")
+            return errors
         if min_val is not None and value < min_val:
             errors.append(f"{label}: {value} < minimum {min_val}")
         if max_val is not None and value > max_val:

@@ -1,5 +1,6 @@
 import time
 import json
+import math
 import argparse
 import os
 from datetime import datetime
@@ -30,13 +31,19 @@ def monitor_log(logfile, webhook_url, poll_interval=5):
             if not os.path.exists(logfile):
                 raise FileNotFoundError(logfile)
             for ev in iter_jsonl_dicts(logfile):
-                key = (ev.get('timestamp'), ev.get('event_type'))
+                ts_key = ev.get('timestamp')
+                if isinstance(ts_key, float) and not math.isfinite(ts_key):
+                    ts_key = None
+                key = (ts_key, ev.get('event_type'))
                 if key in seen:
                     continue
                 seen.add(key)
                 # 異常イベント検知例
                 if ev.get('event_type') in ('error', 'tts_fail', 'disconnect'):
-                    ts = datetime.fromtimestamp(ev.get('timestamp') or 0).strftime('%Y-%m-%d %H:%M:%S')
+                    try:
+                        ts = datetime.fromtimestamp(ev.get('timestamp') or 0).strftime('%Y-%m-%d %H:%M:%S')
+                    except (OSError, OverflowError, ValueError, TypeError):
+                        ts = datetime.fromtimestamp(0).strftime('%Y-%m-%d %H:%M:%S')
                     msg = (f"[Satin異常検知] {ts} {ev.get('event_type','')}\n"
                            f"詳細: {json.dumps(ev.get('details', {}), ensure_ascii=False)}")
                     send_slack_alert(webhook_url, msg)

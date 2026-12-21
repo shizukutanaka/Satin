@@ -93,6 +93,24 @@ class ValidatePositiveNumberTests(unittest.TestCase):
     def test_large_positive_passes(self):
         self.assertEqual(validate_positive_number(1_000_000), 1_000_000)
 
+    def test_nonfinite_raises(self):
+        """Regression: nan/inf passed the positive check because nan <= 0 is
+        false and inf > 0.  Positive numeric constraints guard timeouts, TTLs
+        and rates; accepting non-finite values lets them escape validation."""
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    validate_positive_number(bad)
+
+    def test_nonfinite_string_rejected_at_model_boundary(self):
+        """Pydantic parses numeric strings such as "nan" and "1e999" before
+        the AfterValidator runs; both must be rejected rather than accepted as
+        a positive timeout."""
+        for raw in ("nan", "inf", "1e999"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(Exception):
+                    WebScrapingRequest(url="https://example.com", timeout_seconds=raw)
+
 
 class ValidatePercentageTests(unittest.TestCase):
     def test_zero_passes(self):

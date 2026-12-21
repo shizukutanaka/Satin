@@ -11,6 +11,7 @@ Run: python -m unittest tests.test_performance_monitor -v
 import os
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 
 _MAIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main")
 sys.path.insert(0, _MAIN)
@@ -206,6 +207,56 @@ class NullConfigTests(unittest.TestCase):
         })
         result = pm._check_alerts(_stats(memory=10))
         self.assertFalse(result)
+
+
+class NonFiniteConfigTests(unittest.TestCase):
+    """Regression: plugin JSON numbers 1e999/NaN become inf/nan before
+    PerformanceMonitor reads them.  They were truthy, so the existing
+    ``or default`` fallback did not fire; nan/inf thresholds then made every
+    comparison false (silently disabling alerts), and a nan/inf interval was
+    passed to time.sleep in the monitor loop."""
+
+    def _make_pm(self, settings):
+        from performance_monitor import PerformanceMonitor
+        config = MagicMock()
+        config.get_plugin_config.return_value = settings
+        with patch("performance_monitor.get_config_manager", return_value=config):
+            return PerformanceMonitor()
+
+    def test_nonfinite_interval_and_thresholds_fall_back_to_defaults(self):
+        import math
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad=bad):
+                pm = self._make_pm({
+                    "interval": bad,
+                    "memory_threshold": bad,
+                    "cpu_threshold": bad,
+                    "disk_threshold": bad,
+                    "network_threshold": bad,
+                    "alert_threshold": bad,
+                })
+                self.assertEqual(pm.interval, 5)
+                self.assertEqual(pm.thresholds, {
+                    "memory": 80, "cpu": 90, "disk": 90, "network": 1_000_000,
+                })
+                self.assertEqual(pm.alert_threshold, 3)
+                for value in (pm.interval, pm.alert_threshold, *pm.thresholds.values()):
+                    self.assertTrue(math.isfinite(value))
+
+    def test_nan_memory_threshold_does_not_disable_breach_counting(self):
+        pm = self._make_pm({"memory_threshold": float("nan")})
+        self.assertFalse(pm._check_alerts(_stats(memory=95)))  # count 1 of 3
+        self.assertEqual(pm.alert_count, 1)
+
+    def test_finite_values_still_apply(self):
+        pm = self._make_pm({
+            "interval": 2,
+            "memory_threshold": 70,
+            "alert_threshold": 1,
+        })
+        self.assertEqual(pm.interval, 2)
+        self.assertEqual(pm.thresholds["memory"], 70)
+        self.assertEqual(pm.alert_threshold, 1)
 
 
 if __name__ == "__main__":

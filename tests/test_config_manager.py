@@ -173,6 +173,39 @@ class CleanupNullSettingsTests(unittest.TestCase):
             self.fail("_cleanup_old_backups raised AttributeError on null backup key")
 
 
+class CleanupNonfiniteMaxBackupsTests(unittest.TestCase):
+    """Regression: JSON 1e999/NaN/Infinity in settings.backup.max_backups
+    became float inf/nan.  The raw value was then used as a slice index,
+    raising TypeError inside the broad cleanup handler and silently disabling
+    retention (no old backups were deleted).  Non-finite values must fall back
+    to the documented default retention count."""
+
+    def _cleanup_with_raw_max_backups(self, raw_json):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        config_path = os.path.join(tmp, "config.json")
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write('{"settings":{"backup":{"max_backups":' + raw_json + '}}}')
+        cm = ConfigManager(config_path=config_path)
+        os.makedirs(cm.backup_dir, exist_ok=True)
+        for i in range(7):
+            backup = Path(cm.backup_dir) / f"config_backup_20260101_00000{i}_000000.json"
+            backup.write_text("{}", encoding="utf-8")
+            os.utime(backup, (1_700_000_000 + i, 1_700_000_000 + i))
+        parsed = json.loads(open(config_path, encoding="utf-8").read())
+        with patch("config_manager.get_config", return_value=parsed):
+            cm._cleanup_old_backups()
+        return len(list(Path(cm.backup_dir).glob("config_backup_*.json")))
+
+    def test_nonfinite_max_backups_falls_back_to_default_retention(self):
+        for raw in ("1e999", "NaN", "Infinity", "-Infinity"):
+            with self.subTest(raw=raw):
+                self.assertEqual(self._cleanup_with_raw_max_backups(raw), 5)
+
+    def test_finite_max_backups_keeps_configured_retention(self):
+        self.assertEqual(self._cleanup_with_raw_max_backups("6"), 6)
+
+
 class SingletonThreadSafetyTests(unittest.TestCase):
     """Regression: get_config_manager() had no lock, so concurrent first calls
     could create multiple ConfigManager instances (last-write-wins on the global),

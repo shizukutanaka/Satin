@@ -157,6 +157,29 @@ class AvatarEventLoggerTests(unittest.TestCase):
         self.assertEqual(received, ["before", "no_ts", "after"])
 
 
+    def test_replay_nonfinite_timestamp_does_not_stop_replay(self):
+        """Regression: JSON 1e999/Infinity in a corrupted log becomes inf.
+        The replay interval calculation then passed inf to time.sleep and
+        stopped the replay after only the events before the corrupt row.
+        Non-finite timestamps must not participate in delay calculation."""
+        from unittest import mock
+        for bad in (float("inf"), float("-inf"), float("nan")):
+            with self.subTest(bad=bad):
+                with open(self._logfile, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"timestamp": 0.100, "event_type": "before", "details": {}}) + "\n")
+                    f.write(json.dumps({"timestamp": bad, "event_type": "bad", "details": {}}) + "\n")
+                    f.write(json.dumps({"timestamp": 0.101, "event_type": "after", "details": {}}) + "\n")
+                received = []
+                with mock.patch("avatar_event_logger.time.sleep") as sleep:
+                    self.logger.replay_events(
+                        lambda ev: received.append(ev["event_type"]), delay_factor=1.0
+                    )
+                self.assertEqual(received, ["before", "bad", "after"])
+                for call in sleep.call_args_list:
+                    import math
+                    self.assertTrue(math.isfinite(call.args[0]))
+
+
 class LogRotationTests(unittest.TestCase):
     """The write path must self-cap the log so a long-running companion does not
     grow avatar_event_log.jsonl without bound (and slow every reader)."""
