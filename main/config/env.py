@@ -344,10 +344,12 @@ def get_env_int(key: str, default: int = 0) -> int:
 
 def get_env_float(key: str, default: float = 0.0) -> float:
     """Get a float value from environment variables"""
+    import math
     try:
-        return float(os.environ.get(key, str(default)))
+        value = float(os.environ.get(key, str(default)))
     except (ValueError, TypeError):
         return default
+    return value if math.isfinite(value) else default
 
 def get_env_str(key: str, default: str = '') -> str:
     """Get a string value from environment variables"""

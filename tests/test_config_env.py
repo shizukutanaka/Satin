@@ -226,6 +226,13 @@ class TypedEnvAccessorTests(unittest.TestCase):
         self._set("_TEST_FLOAT", "3.14")
         self.assertAlmostEqual(get_env_float("_TEST_FLOAT"), 3.14)
 
+    def test_get_env_float_nonfinite_returns_default(self):
+        for index, raw in enumerate(("1e999", "nan", "inf")):
+            key = f"_TEST_FLOAT_NONFINITE_{index}"
+            self._set(key, raw)
+            with self.subTest(raw=raw):
+                self.assertEqual(get_env_float(key, 1.5), 1.5)
+
     def test_get_env_str(self):
         self._set("_TEST_STR", "hello")
         self.assertEqual(get_env_str("_TEST_STR"), "hello")
