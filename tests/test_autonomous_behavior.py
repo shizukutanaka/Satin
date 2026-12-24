@@ -372,8 +372,14 @@ class MoodGreetingIntegrationTests(unittest.TestCase):
                                     with mock.patch.object(autonomous_behavior,
                                                            "_usage_reflection",
                                                            lambda *a, **kw: ""):
-                                        d = _StartStopDummy()
-                                        d.start_autonomous()
+                                        with mock.patch.object(autonomous_behavior,
+                                                               "_seasonal_greeting",
+                                                               lambda **kw: ""):
+                                            with mock.patch.object(autonomous_behavior,
+                                                                   "_birthday_greeting",
+                                                                   lambda *a, **k: ""):
+                                                d = _StartStopDummy()
+                                                d.start_autonomous()
 
         self.assertEqual(captured_levels, ["close"])
         self.assertEqual(d.talk_text, "GREETING_close")
