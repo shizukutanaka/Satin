@@ -21,11 +21,22 @@ module's own namespace individually.
 """
 import os
 import sys
+from importlib.util import find_spec
+from pathlib import Path
 
 _MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main")
 sys.path.insert(0, os.path.abspath(_MAIN))
 
 import pytest  # noqa: E402
+
+
+# Some PyQt5 wheels resolve the platform plugins relative to the interpreter.
+# Point Qt at the bundled offscreen plugin before collection creates a QApplication.
+_pyqt = find_spec("PyQt5")
+if _pyqt and _pyqt.origin:
+    _platforms = Path(_pyqt.origin).parent / "Qt5" / "plugins" / "platforms"
+    if _platforms.is_dir():
+        os.environ.setdefault("QT_QPA_PLATFORM_PLUGIN_PATH", str(_platforms))
 
 
 @pytest.fixture(autouse=True)
