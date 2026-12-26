@@ -21,11 +21,27 @@ module's own namespace individually.
 """
 import os
 import sys
+from pathlib import Path
 
 _MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "main")
 sys.path.insert(0, os.path.abspath(_MAIN))
 
 import pytest  # noqa: E402
+
+# Initialise Qt before collection imports OpenCV, which can redirect Qt to
+# its own platform plugins. Keep the application alive for all widget tests.
+try:
+    import PyQt5
+    from PyQt5.QtWidgets import QApplication
+except ImportError:
+    QApplication = None
+
+if QApplication is not None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    platforms = Path(PyQt5.__file__).parent / "Qt5" / "plugins" / "platforms"
+    if platforms.is_dir():
+        os.environ.setdefault("QT_QPA_PLATFORM_PLUGIN_PATH", str(platforms))
+    _qt_app = QApplication.instance() or QApplication([])
 
 
 @pytest.fixture(autouse=True)
